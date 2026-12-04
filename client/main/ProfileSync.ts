@@ -321,7 +321,7 @@ export function New(self: Profile): Profile {
 	}
 
 	self.writeConf = function(): Promise<void> {
-		return Utils.fileWrite(this.confPath(), this.exportConf())
+		return Utils.fileWriteAtomic(this.confPath(), this.exportConf())
 	}
 
 	self.writeData = async function(data: string): Promise<void> {
@@ -333,7 +333,7 @@ export function New(self: Profile): Profile {
 			newData = await this.encryptKey(data)
 		}
 
-		await Utils.fileWrite(this.dataPath(), newData)
+		await Utils.fileWriteAtomic(this.dataPath(), newData)
 	}
 
 	self._importSync = async function(data: string): Promise<void> {
