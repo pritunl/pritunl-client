@@ -10,11 +10,11 @@ m4_src=m4-1.4.21
 autoconf_src=autoconf-2.72
 automake_src=automake-1.16.5
 libtool_src=libtool-2.4.7
-lz4_src=lz4-1.10.0
+lz4_src=lz4-1.11.1
 lzo_src=lzo-2.10
-openssl_src=openssl-3.5.9
+openssl_src=openssl-3.5.10
 pkcs11_src=pkcs11-helper-1.31.0
-vpn_src=openvpn-2.7.8
+vpn_src=openvpn-2.7.10
 bash_src=bash-5.2
 wg_go_src=wireguard-go-0.0.20250522
 wg_tools_src=wireguard-tools-1.0.20260223
@@ -52,19 +52,19 @@ download_sources() {
         4f7f217f057ce655ff22559ad221a0fd8ef84ad1fc5fcb6990cecc333aa1635d \
         "$gnu/libtool/$libtool_src.tar.xz"
     fetch "$lz4_src.tar.gz" \
-        537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b \
-        "$github/lz4/lz4/releases/download/v${lz4_src#lz4-}/$lz4_src.tar.gz"
+        683fed08a844ad012196381e40badf80c0bbe4962959761416d41c9e67d77ec7 \
+        "$github/lz4/lz4/archive/refs/tags/v${lz4_src#lz4-}.tar.gz"
     fetch "$lzo_src.tar.gz" \
         c0f892943208266f9b6543b3ae308fab6284c5c90e627931446fb49b4221a072 \
         "https://www.oberhumer.com/opensource/lzo/download/$lzo_src.tar.gz"
     fetch "$openssl_src.tar.gz" \
-        603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a \
+        809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 \
         "$github/openssl/openssl/releases/download/$openssl_src/$openssl_src.tar.gz"
     fetch "$pkcs11_src.tar.bz2" \
         46f0067bccd7be2c28f88b8bca775172b9e52fb6fc1280b44ca8bb831433fef9 \
         "$github/OpenSC/pkcs11-helper/releases/download/$pkcs11_src/$pkcs11_src.tar.bz2"
     fetch "$vpn_src.tar.gz" \
-        c070d1d2440b5a6fca6c2c68645c98cd492116ac36ef4f0946177115532c8e36 \
+        0584613ade97a5ab67bf3e7b99feaaf6a70d50f8a2600a66cc32ed2458d64d63 \
         "$github/OpenVPN/openvpn/releases/download/v${vpn_src#openvpn-}/$vpn_src.tar.gz"
     fetch "$bash_src.tar.gz" \
         a139c166df7ff4471c5e0733051642ee5556c1cc8a4a78f145583c5c81ab32fb \
@@ -180,17 +180,17 @@ build_host_tools() (
 )
 
 build_slice() (
-    local arch=$1 triplet ssl_target name archive
+    local arch=$1 host_cpu ssl_target name archive darwin
+    darwin="apple-darwin$(uname -r)"
     local root="$work/$arch" dest="$work/$arch/stage"
     local deps="$dest$runtime_prefix" bin="$root/bin"
     case $arch in
-        arm64)  triplet=aarch64; ssl_target=darwin64-arm64-cc; GOARCH=arm64 ;;
-        x86_64) triplet=x86_64;  ssl_target=darwin64-x86_64-cc; GOARCH=amd64 ;;
+        arm64)  host_cpu=aarch64; ssl_target=darwin64-arm64-cc; GOARCH=arm64 ;;
+        x86_64) host_cpu=x86_64;  ssl_target=darwin64-x86_64-cc; GOARCH=amd64 ;;
         *) die "Unexpected architecture: $arch" ;;
     esac
-    [[ $(uname -m) == "$arch" ]] || die "Expected a $arch build shell"
-    triplet="$triplet-apple-darwin$(uname -r)"
-    local config=(--build="$triplet" --host="$triplet" --prefix="$runtime_prefix")
+    local config=(--build="aarch64-$darwin" --host="$host_cpu-$darwin"
+                  --prefix="$runtime_prefix")
 
     compiler_flags "$arch"
     export PKG_CONFIG_PATH='' PKG_CONFIG_LIBDIR="$deps/lib/pkgconfig"
@@ -203,14 +203,15 @@ build_slice() (
     done
 
     log "$arch: LZ4 and LZO"
-    # Keep the original LZ4 library build. OpenVPN itself disables LZ4.
     make -C "$lz4_src/lib" -j"$JOBS" liblz4.a
     (
         cd "$lzo_src"
         ./configure "${config[@]}" --disable-dependency-tracking \
             --enable-static --disable-shared
         make -j"$JOBS"
-        make check
+        if [[ $arch == arm64 ]]; then
+            make check
+        fi
         make DESTDIR="$dest" install
     )
 
@@ -220,9 +221,11 @@ build_slice() (
         /usr/bin/perl ./Configure "$ssl_target" enable-ec_nistp_64_gcc_128 \
             no-ssl3 no-ssl3-method no-zlib no-shared --libdir=lib \
             --prefix="$runtime_prefix" --openssldir=etc/openssl@3
-        make -j"$JOBS"
-        make test
-        make DESTDIR="$dest" install_dev
+        if [[ $arch == arm64 ]]; then
+            make -j"$JOBS"
+            make test
+        fi
+        make -j"$JOBS" DESTDIR="$dest" install_dev
     )
 
     export OPENSSL_CFLAGS="-I$deps/include"
@@ -257,6 +260,14 @@ build_slice() (
     log "$arch: Bash and WireGuard tools"
     (
         cd "$bash_src"
+        if [[ $arch == x86_64 ]]; then
+            export CC_FOR_BUILD=/usr/bin/clang CFLAGS_FOR_BUILD='-O2 -arch arm64'
+            export CPPFLAGS_FOR_BUILD='-arch arm64' LDFLAGS_FOR_BUILD='-arch arm64'
+            local probes='getcwd_malloc|printf_a_format|sys_named_pipes|wexitstatus_offset'
+            grep -E "^bash_cv_($probes)=" "$work/arm64/src/$bash_src/config.log" \
+                > darwin.site
+            export CONFIG_SITE="$PWD/darwin.site"
+        fi
         ./configure "${config[@]}"
         make -j"$JOBS"
         install -m 755 bash "$bin/bash"
@@ -278,7 +289,6 @@ build_slice() (
     for name in "${executables[@]}"; do
         [[ $(lipo -archs "$bin/$name") == "$arch" ]] ||
             die "$bin/$name does not contain the expected $arch slice"
-        # Shipped executables may load only macOS libraries and frameworks.
         otool -L "$bin/$name" | awk '
             /^[[:space:]]/ && $1 !~ /^\/(usr\/lib|System\/Library)\// {
                 print "Unexpected runtime dependency:", $0 > "/dev/stderr"
@@ -300,7 +310,7 @@ build_slice() (
 )
 
 sign_and_publish() {
-    local name arch
+    local name
     for name in "${executables[@]}"; do
         lipo -create "$work/arm64/bin/$name" "$work/x86_64/bin/$name" \
             -output "$stage/$name"
@@ -314,14 +324,12 @@ sign_and_publish() {
     codesign --verify --strict --verbose=2 "$stage/wg-quick"
     cmp "$work/wg-quick" "$stage/wg-quick"
 
-    for arch in arm64 x86_64; do
-        log "Testing the signed $arch executables"
-        for name in "${executables[@]}"; do
-            /usr/bin/arch "-$arch" "$stage/$name" --version
-        done
-        /usr/bin/arch "-$arch" "$stage/bash" "$stage/wg-quick" --help \
-            >/dev/null 2>&1 || die "$arch wg-quick --help failed"
+    log "Testing the signed arm64 executables"
+    for name in "${executables[@]}"; do
+        /usr/bin/arch -arm64 "$stage/$name" --version
     done
+    /usr/bin/arch -arm64 "$stage/bash" "$stage/wg-quick" --help \
+        >/dev/null 2>&1 || die "arm64 wg-quick --help failed"
     for name in "${executables[@]}" wg-quick; do
         mv -f "$stage/$name" "$out/$name"
     done
@@ -341,12 +349,6 @@ cleanup() {
 }
 
 main() {
-    if [[ ${1:-} == --build-slice && $# == 3 ]]; then
-        work=$2
-        downloads="$work/downloads"
-        build_slice "$3"
-        return
-    fi
     [[ $# -le 1 && ${1:-} != -* ]] || die "Usage: $0 [output-directory]"
     [[ $(uname -s) == Darwin ]] || die "Run on an Apple Silicon Mac."
     if [[ $(uname -m) != arm64 ]]; then
@@ -359,8 +361,6 @@ main() {
     JOBS=${JOBS:-$(sysctl -n hw.ncpu)}
     export SDKROOT JOBS
     [[ $JOBS =~ ^[1-9][0-9]*$ ]] || die "JOBS must be a positive integer."
-    /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null ||
-        die "Install Rosetta 2 with: /usr/sbin/softwareupdate --install-rosetta"
     security find-identity -v -p codesigning | grep -F "\"$identity\"" >/dev/null ||
         die "Missing valid signing identity and private key: $identity"
 
@@ -385,10 +385,8 @@ main() {
     tar xf "$downloads/$go_archive" -C "$work"
     build_host_tools
 
-    local arch
-    for arch in arm64 x86_64; do
-        /usr/bin/arch "-$arch" /bin/bash "$0" --build-slice "$work" "$arch"
-    done
+    build_slice arm64
+    build_slice x86_64
     sign_and_publish
 }
 
