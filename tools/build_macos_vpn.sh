@@ -310,11 +310,15 @@ build_slice() (
 )
 
 sign_and_publish() {
-    local name
+    local name archs
     for name in "${executables[@]}"; do
         lipo -create "$work/arm64/bin/$name" "$work/x86_64/bin/$name" \
             -output "$stage/$name"
-        lipo "$stage/$name" -verify_arch arm64 x86_64
+        archs=$(lipo -archs "$stage/$name" | awk '{$1 = $1; print}')
+        case "$archs" in
+            'arm64 x86_64'|'x86_64 arm64') ;;
+            *) die "$name: expected arm64 and x86_64, found '$archs'" ;;
+        esac
         codesign --force --timestamp --options=runtime --sign "$identity" \
             "$stage/$name"
         codesign --verify --strict --all-architectures --verbose=2 "$stage/$name"
