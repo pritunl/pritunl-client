@@ -11,7 +11,6 @@ const (
 
 var (
 	Development = false
-	Macos10     = false
 	Interrupt   = false
 	Flatpak     = os.Getenv("FLATPAK_MODE") == "true"
 )
