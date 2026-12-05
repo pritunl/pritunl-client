@@ -62,12 +62,8 @@ codesign --force --timestamp --options=runtime -s "Developer ID Application: Pri
 cd ..
 
 # Openvpn
-cp openvpn_macos/openvpn10 build/resources/pritunl-openvpn10
-codesign --force --timestamp --options=runtime -s "Developer ID Application: Pritunl, Inc. (U22BLATN63)" build/resources/pritunl-openvpn10
-lipo -create -output openvpn_macos/openvpn_universal openvpn_macos/openvpn openvpn_macos/openvpn_arm64
-cp openvpn_macos/openvpn_universal build/resources/pritunl-openvpn
+cp openvpn_macos/openvpn build/resources/pritunl-openvpn
 codesign --force --timestamp --options=runtime -s "Developer ID Application: Pritunl, Inc. (U22BLATN63)" build/resources/pritunl-openvpn
-rm -rf openvpn_macos/openvpn_universal
 
 # WireGuard
 cp wireguard_macos/bash build/resources/bash
