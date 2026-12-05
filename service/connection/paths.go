@@ -211,13 +211,8 @@ func GetOvpnPath() (pth string) {
 			}
 			break
 		case "darwin":
-			if constants.Macos10 {
-				pth = filepath.Join(utils.GetRootDir(), "..",
-					"openvpn_macos", "openvpn10")
-			} else {
-				pth = filepath.Join(utils.GetRootDir(), "..",
-					"openvpn_macos", "openvpn_arm64")
-			}
+			pth = filepath.Join(utils.GetRootDir(), "..",
+				"openvpn_macos", "openvpn")
 			break
 		case "linux":
 			pth = "openvpn"
@@ -234,11 +229,7 @@ func GetOvpnPath() (pth string) {
 		pth = filepath.Join(utils.GetRootDir(), "openvpn", "openvpn.exe")
 		break
 	case "darwin":
-		if constants.Macos10 {
-			pth = filepath.Join(constants.MacosHelperDir, "pritunl-openvpn10")
-		} else {
-			pth = filepath.Join(constants.MacosHelperDir, "pritunl-openvpn")
-		}
+		pth = filepath.Join(constants.MacosHelperDir, "pritunl-openvpn")
 		break
 	case "linux":
 		pth = "openvpn"
