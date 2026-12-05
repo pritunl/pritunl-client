@@ -94,7 +94,7 @@ cp service_macos/com.pritunl.service.plist build/macos/Library/LaunchDaemons
 
 HELPER_DIR=build/macos/Library/PrivilegedHelperTools/pritunl-client
 mkdir -p "$HELPER_DIR"
-for f in pritunl-service pritunl-openvpn pritunl-openvpn10 bash wg wg-quick wireguard-go; do
+for f in pritunl-service pritunl-openvpn bash wg wg-quick wireguard-go; do
   cp "build/resources/$f" "$HELPER_DIR/$f"
   chmod 0755 "$HELPER_DIR/$f"
 done
