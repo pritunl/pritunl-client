@@ -54,7 +54,7 @@ cp pritunl-service-helper ../build/resources/pritunl-service-helper
 cd ..
 
 # Openvpn
-cp openvpn_macos/openvpn_arm64 build/resources/pritunl-openvpn
+cp openvpn_macos/openvpn build/resources/pritunl-openvpn
 
 # WireGuard
 cp wireguard_macos/bash build/resources/bash
