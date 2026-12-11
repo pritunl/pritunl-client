@@ -62,6 +62,7 @@ type userConf struct {
 	SyncToken             string                `json:"sync_token"`
 	ServerPublicKey       []string              `json:"server_public_key"`
 	ServerBoxPublicKey    string                `json:"server_box_public_key"`
+	ServerKemPublicKey    []string              `json:"server_kem_public_key"`
 	RegistrationKey       string                `json:"registration_key"`
 	KeyData               string                `json:"key_data"`
 }
@@ -121,6 +122,7 @@ func (s *Sprofile) exportConf() *userConf {
 		SyncToken:             s.SyncToken,
 		ServerPublicKey:       s.ServerPublicKey,
 		ServerBoxPublicKey:    s.ServerBoxPublicKey,
+		ServerKemPublicKey:    s.ServerKemPublicKey,
 		RegistrationKey:       s.RegistrationKey,
 		KeyData:               s.KeyData,
 	}
@@ -164,6 +166,7 @@ func (s *Sprofile) loadConf(conf *userConf) {
 	s.SyncToken = conf.SyncToken
 	s.ServerPublicKey = conf.ServerPublicKey
 	s.ServerBoxPublicKey = conf.ServerBoxPublicKey
+	s.ServerKemPublicKey = conf.ServerKemPublicKey
 	s.RegistrationKey = conf.RegistrationKey
 	s.KeyData = conf.KeyData
 }
@@ -209,6 +212,7 @@ func (s *Sprofile) importConf(data *Sprofile) {
 	s.SyncToken = data.SyncToken
 	s.ServerPublicKey = data.ServerPublicKey
 	s.ServerBoxPublicKey = data.ServerBoxPublicKey
+	s.ServerKemPublicKey = data.ServerKemPublicKey
 	s.KeyData = data.KeyData
 }
 
@@ -254,6 +258,7 @@ func (s *Sprofile) upsertConf(conf *userConf) {
 	s.SyncHash = conf.SyncHash
 	s.ServerPublicKey = conf.ServerPublicKey
 	s.ServerBoxPublicKey = conf.ServerBoxPublicKey
+	s.ServerKemPublicKey = conf.ServerKemPublicKey
 }
 
 // ensureFileMode restricts profile files to the owner as the desktop
