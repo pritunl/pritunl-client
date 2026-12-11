@@ -52,6 +52,8 @@ type Wg struct {
 	bashPath      string
 	publicKey     string
 	privateKey    string
+	pskNonce      string
+	presharedKey  string
 	serverPubKey  string
 	ssoToken      string
 	ssoStart      time.Time
@@ -71,6 +73,7 @@ type WgConf struct {
 	WebPort       int      `json:"web_port"`
 	WebNoSsl      bool     `json:"web_no_ssl"`
 	PublicKey     string   `json:"public_key"`
+	PskNonce      string   `json:"psk_nonce"`
 	Routes        []*Route `json:"routes"`
 	Routes6       []*Route `json:"routes6"`
 	DnsServers    []string `json:"dns_servers"`
@@ -206,6 +209,14 @@ func (w *WgConf) Validate() (err error) {
 		return
 	}
 
+	w.PskNonce = utils.FilterBase64(w.PskNonce)
+	if w.PskNonce != "" && !validWgKey(w.PskNonce) {
+		err = &errortypes.ParseError{
+			errors.New("connection: Invalid wg preshared key nonce"),
+		}
+		return
+	}
+
 	if w.Routes != nil {
 		routes := []*Route{}
 		for _, route := range w.Routes {
@@ -287,6 +298,7 @@ func (w *Wg) Fields() logrus.Fields {
 		"wg_last_handshake": w.lastHandshake,
 		"wg_pub_key":        w.publicKey != "",
 		"wg_priv_key":       w.privateKey != "",
+		"wg_preshared_key":  w.presharedKey != "",
 		"wg_server_pub_key": w.serverPubKey != "",
 		"wg_sso_token":      w.ssoToken != "",
 		"wg_sso_start":      w.ssoStart,
@@ -306,6 +318,10 @@ func (w *Wg) isNm() bool {
 
 func (w *Wg) GetPublicKey() string {
 	return w.publicKey
+}
+
+func (w *Wg) GetPskNonce() string {
+	return w.pskNonce
 }
 
 func (w *Wg) GetReqPrefix() string {
@@ -359,6 +375,33 @@ func (w *Wg) PreConnect() (err error) {
 		return
 	}
 
+	w.presharedKey = ""
+	w.pskNonce, err = generateWgPskNonce()
+	if err != nil {
+		return
+	}
+
+	return
+}
+
+func (w *Wg) initPresharedKey(data *WgConf) (err error) {
+	w.presharedKey = ""
+
+	if data.PskNonce == "" {
+		return
+	}
+
+	w.presharedKey, err = deriveWgPresharedKey(
+		w.conn.Profile.SyncSecret,
+		w.pskNonce,
+		data.PskNonce,
+		w.publicKey,
+		data.PublicKey,
+	)
+	if err != nil {
+		return
+	}
+
 	return
 }
 
@@ -380,6 +423,18 @@ func (w *Wg) Connect(data *ConnData) (err error) {
 		logrus.WithFields(w.conn.Fields(logrus.Fields{
 			"error": err,
 		})).Error("profile: Invalid wg configuration")
+
+		w.conn.State.Close()
+		return
+	}
+
+	err = w.initPresharedKey(data.Configuration)
+	if err != nil {
+		w.conn.Data.SendProfileEvent("configuration_error")
+
+		logrus.WithFields(w.conn.Fields(logrus.Fields{
+			"error": err,
+		})).Error("profile: Failed to derive wg preshared key")
 
 		w.conn.State.Close()
 		return
@@ -455,6 +510,7 @@ func (w *Wg) Connect(data *ConnData) (err error) {
 		"mtu":            data.Configuration.Mtu,
 		"web_port":       data.Configuration.WebPort,
 		"web_no_ssl":     data.Configuration.WebNoSsl,
+		"preshared_key":  w.presharedKey != "",
 		"dns_servers":    data.Configuration.DnsServers,
 		"search_domains": data.Configuration.SearchDomains,
 	})).Info("connection: WireGuard configure")
@@ -774,6 +830,11 @@ func (w *Wg) writeWgConf(data *WgConf) (err error) {
 	if data.Mtu != 0 {
 		templData.HasMtu = true
 		templData.Mtu = data.Mtu
+	}
+
+	if w.presharedKey != "" {
+		templData.HasPresharedKey = true
+		templData.PresharedKey = w.presharedKey
 	}
 
 	if !w.conn.Profile.DisableDns && len(data.DnsServers) > 0 &&
