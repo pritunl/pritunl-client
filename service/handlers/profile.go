@@ -44,6 +44,7 @@ type profileData struct {
 	SsoAuth            bool                        `json:"sso_auth"`
 	ServerPublicKey    string                      `json:"server_public_key"`
 	ServerBoxPublicKey string                      `json:"server_box_public_key"`
+	ServerKemPublicKey string                      `json:"server_kem_public_key"`
 	TokenTtl           int                         `json:"token_ttl"`
 	Reconnect          bool                        `json:"reconnect"`
 	Timeout            bool                        `json:"timeout"`
@@ -139,6 +140,7 @@ func profilePost(c *gin.Context) {
 		SsoAuth:            data.SsoAuth,
 		ServerPublicKey:    data.ServerPublicKey,
 		ServerBoxPublicKey: data.ServerBoxPublicKey,
+		ServerKemPublicKey: data.ServerKemPublicKey,
 		TokenTtl:           data.TokenTtl,
 		Reconnect:          data.Reconnect,
 	}
