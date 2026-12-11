@@ -81,6 +81,7 @@ type Sprofile struct {
 	SyncToken          string                      `json:"sync_token"`
 	ServerPublicKey    []string                    `json:"server_public_key"`
 	ServerBoxPublicKey string                      `json:"server_box_public_key"`
+	ServerKemPublicKey []string                    `json:"server_kem_public_key"`
 	RegistrationKey    string                      `json:"registration_key"`
 	OvpnData           string                      `json:"ovpn_data"`
 	Path               string                      `json:"-"`
@@ -126,6 +127,7 @@ type SprofileClient struct {
 	SyncToken          string                      `json:"sync_token"`
 	ServerPublicKey    []string                    `json:"server_public_key"`
 	ServerBoxPublicKey string                      `json:"server_box_public_key"`
+	ServerKemPublicKey []string                    `json:"server_kem_public_key"`
 	RegistrationKey    string                      `json:"registration_key"`
 	OvpnData           string                      `json:"ovpn_data"`
 }
@@ -174,6 +176,7 @@ func (s *Sprofile) Client() (sprflc *SprofileClient) {
 		SyncToken:          s.SyncToken,
 		ServerPublicKey:    s.ServerPublicKey,
 		ServerBoxPublicKey: s.ServerBoxPublicKey,
+		ServerKemPublicKey: s.ServerKemPublicKey,
 		RegistrationKey:    s.RegistrationKey,
 		OvpnData:           s.OvpnData,
 	}
@@ -195,6 +198,14 @@ func (s *Sprofile) Copy() (sprfl *Sprofile) {
 		serverPublicKey = []string{}
 		for _, key := range s.ServerPublicKey {
 			serverPublicKey = append(serverPublicKey, key)
+		}
+	}
+
+	var serverKemPublicKey []string
+	if s.ServerKemPublicKey != nil {
+		serverKemPublicKey = []string{}
+		for _, key := range s.ServerKemPublicKey {
+			serverKemPublicKey = append(serverKemPublicKey, key)
 		}
 	}
 
@@ -237,6 +248,7 @@ func (s *Sprofile) Copy() (sprfl *Sprofile) {
 		SyncToken:          s.SyncToken,
 		ServerPublicKey:    serverPublicKey,
 		ServerBoxPublicKey: s.ServerBoxPublicKey,
+		ServerKemPublicKey: serverKemPublicKey,
 		RegistrationKey:    s.RegistrationKey,
 		OvpnData:           s.OvpnData,
 		Path:               s.Path,
@@ -416,6 +428,7 @@ func (s *Sprofile) syncUpdate(data string) (updated bool, err error) {
 		s.SyncHash = confData.SyncHash
 		s.ServerPublicKey = confData.ServerPublicKey
 		s.ServerBoxPublicKey = confData.ServerBoxPublicKey
+		s.ServerKemPublicKey = confData.ServerKemPublicKey
 	}
 
 	if strings.Contains(s.OvpnData, "key-direction") &&
