@@ -34,6 +34,7 @@ import (
 	"github.com/pritunl/pritunl-client/service/utils"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/nacl/box"
+	"golang.org/x/crypto/nacl/secretbox"
 )
 
 const (
@@ -73,6 +74,7 @@ type ReqBox struct {
 	Password       string   `json:"password"`
 	Timestamp      int64    `json:"timestamp"`
 	WgPublicKey    string   `json:"wg_public_key"`
+	WgPskNonce     string   `json:"wg_psk_nonce,omitempty"`
 	PublicAddress  string   `json:"public_address"`
 	PublicAddress6 string   `json:"public_address6"`
 	SsoToken       string   `json:"sso_token"`
@@ -89,6 +91,7 @@ type RespBox struct {
 
 type EncryptedKeyBox struct {
 	Data            string `json:"data"`
+	DataKem         string `json:"data_kem,omitempty"`
 	Nonce           string `json:"nonce"`
 	PublicKey       string `json:"public_key"`
 	Signature       string `json:"signature"`
@@ -107,6 +110,9 @@ type Cipher struct {
 	serverPubKey  *[32]byte
 	senderPubKey  *[32]byte
 	senderPrivKey *[32]byte
+	kemCiphertext []byte
+	kemReqKey     *[32]byte
+	kemRespKey    *[32]byte
 }
 
 type ConnData struct {
@@ -492,6 +498,13 @@ func (c *Client) InitBox() (ciph *Cipher, reqBx *ReqBox, err error) {
 		senderPrivKey: senderPrivKey,
 	}
 
+	if c.conn.Profile.ServerKemPublicKey != "" {
+		err = ciph.initKem(c.conn.Profile.ServerKemPublicKey)
+		if err != nil {
+			return
+		}
+	}
+
 	macAddrs, err := c.conn.Data.GetMacAddrs()
 	if err != nil {
 		return
@@ -554,6 +567,7 @@ func (c *Client) authorize(host string, ssoToken string,
 	reqBx.Nonce = tokn.Nonce
 	reqBx.TokenPublicKey, reqBx.TokenSignature = tokn.Sign(reqBx.Timestamp)
 	reqBx.SsoToken = ssoToken
+	reqBx.WgPskNonce = c.prov.GetPskNonce()
 
 	handle := ""
 	if ssoToken != "" || (c.conn.Profile.SsoAuth && tokn.Validated) {
@@ -868,8 +882,14 @@ func (c *Client) encryptReqBox(method string, reqPath string,
 	}
 	copy(nonce[:], nonceSl)
 
-	encrypted := box.Seal([]byte{}, boxData,
-		&nonce, ciph.serverPubKey, ciph.senderPrivKey)
+	var encrypted []byte
+	if ciph.kemCiphertext != nil {
+		encrypted = secretbox.Seal([]byte{}, boxData,
+			&nonce, ciph.kemReqKey)
+	} else {
+		encrypted = box.Seal([]byte{}, boxData,
+			&nonce, ciph.serverPubKey, ciph.senderPrivKey)
+	}
 
 	nonce64 := base64.StdEncoding.EncodeToString(nonceSl)
 	ciphertext64 := base64.StdEncoding.EncodeToString(encrypted)
@@ -879,6 +899,17 @@ func (c *Client) encryptReqBox(method string, reqPath string,
 		Data:      ciphertext64,
 		Nonce:     nonce64,
 		PublicKey: senderPubKey64,
+	}
+
+	boxFields := []string{
+		encBox.Data,
+		encBox.Nonce,
+		encBox.PublicKey,
+	}
+	if ciph.kemCiphertext != nil {
+		encBox.DataKem = base64.StdEncoding.EncodeToString(
+			ciph.kemCiphertext)
+		boxFields = append(boxFields, encBox.DataKem)
 	}
 
 	userPrivKeyBlock, _ := pem.Decode([]byte(c.conn.Data.PrivateKey))
@@ -903,11 +934,7 @@ func (c *Client) encryptReqBox(method string, reqPath string,
 		userPrivKey = userPrivKeyInf.(*rsa.PrivateKey)
 	}
 
-	reqHash := sha512.Sum512([]byte(strings.Join([]string{
-		encBox.Data,
-		encBox.Nonce,
-		encBox.PublicKey,
-	}, "&")))
+	reqHash := sha512.Sum512([]byte(strings.Join(boxFields, "&")))
 
 	rsaSig, err := rsa.SignPSS(
 		rand.Reader,
@@ -971,11 +998,9 @@ func (c *Client) encryptReqBox(method string, reqPath string,
 		authNonce,
 		method,
 		reqPath,
-		encBox.Data,
-		encBox.Nonce,
-		encBox.PublicKey,
-		encBox.Signature,
 	}
+	authData = append(authData, boxFields...)
+	authData = append(authData, encBox.Signature)
 
 	if encBox.DeviceSignature != "" {
 		authData = append(authData, encBox.DeviceSignature)
@@ -1031,8 +1056,15 @@ func (c *Client) DecryptRespBox(ciph *Cipher, respBx *RespBox,
 	}
 	copy(respNonce[:], respNonceSl)
 
-	respPlaintext, ok := box.Open([]byte{}, respCiphertext,
-		&respNonce, ciph.serverPubKey, ciph.senderPrivKey)
+	var respPlaintext []byte
+	ok := false
+	if ciph.kemCiphertext != nil {
+		respPlaintext, ok = secretbox.Open([]byte{}, respCiphertext,
+			&respNonce, ciph.kemRespKey)
+	} else {
+		respPlaintext, ok = box.Open([]byte{}, respCiphertext,
+			&respNonce, ciph.serverPubKey, ciph.senderPrivKey)
+	}
 
 	if !ok {
 		err = &errortypes.ParseError{
@@ -1209,6 +1241,7 @@ func (c *Client) Disconnected() {
 
 type Provider interface {
 	GetPublicKey() string
+	GetPskNonce() string
 	GetReqPrefix() string
 	PreConnect() (err error)
 	Connect(data *ConnData) (err error)
