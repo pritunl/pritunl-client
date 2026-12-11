@@ -20,7 +20,8 @@ MTU = {{.Mtu}}{{end}}{{if .HasDns}}
 DNS = {{.DnsServers}}{{end}}
 
 [Peer]
-PublicKey = {{.PublicKey}}
+PublicKey = {{.PublicKey}}{{if .HasPresharedKey}}
+PresharedKey = {{.PresharedKey}}{{end}}
 AllowedIPs = {{.AllowedIps}}
 Endpoint = {{.Endpoint}}
 `
@@ -32,15 +33,17 @@ var (
 )
 
 type WgConfData struct {
-	Address    string
-	PrivateKey string
-	HasMtu     bool
-	Mtu        int
-	HasDns     bool
-	DnsServers string
-	PublicKey  string
-	AllowedIps string
-	Endpoint   string
+	Address         string
+	PrivateKey      string
+	HasMtu          bool
+	Mtu             int
+	HasDns          bool
+	DnsServers      string
+	PublicKey       string
+	HasPresharedKey bool
+	PresharedKey    string
+	AllowedIps      string
+	Endpoint        string
 }
 
 func (w *WgConfData) Validate() (err error) {
@@ -104,6 +107,18 @@ func (w *WgConfData) Validate() (err error) {
 			errors.New("connection: Invalid wg conf public key"),
 		}
 		return
+	}
+
+	if w.HasPresharedKey {
+		w.PresharedKey = utils.FilterBase64(w.PresharedKey)
+		if !validWgKey(w.PresharedKey) {
+			err = &errortypes.ParseError{
+				errors.New("connection: Invalid wg conf preshared key"),
+			}
+			return
+		}
+	} else {
+		w.PresharedKey = ""
 	}
 
 	if w.AllowedIps != "" {
