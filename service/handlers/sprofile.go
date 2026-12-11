@@ -48,6 +48,7 @@ type sprofileData struct {
 	SyncToken          string                      `json:"sync_token"`
 	ServerPublicKey    []string                    `json:"server_public_key"`
 	ServerBoxPublicKey string                      `json:"server_box_public_key"`
+	ServerKemPublicKey []string                    `json:"server_kem_public_key"`
 	RegistrationKey    string                      `json:"registration_key"`
 	OvpnData           string                      `json:"ovpn_data"`
 }
@@ -153,6 +154,7 @@ func sprofilePut(c *gin.Context) {
 		SyncToken:          data.SyncToken,
 		ServerPublicKey:    data.ServerPublicKey,
 		ServerBoxPublicKey: data.ServerBoxPublicKey,
+		ServerKemPublicKey: data.ServerKemPublicKey,
 		RegistrationKey:    data.RegistrationKey,
 		OvpnData:           data.OvpnData,
 	}
