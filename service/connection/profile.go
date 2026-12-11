@@ -38,6 +38,7 @@ type Profile struct {
 	SsoAuth            bool                        `json:"sso_auth"`
 	ServerPublicKey    string                      `json:"server_public_key"`
 	ServerBoxPublicKey string                      `json:"server_box_public_key"`
+	ServerKemPublicKey string                      `json:"server_kem_public_key"`
 	RegistrationKey    string                      `json:"registration_key"`
 	TokenTtl           int                         `json:"token_ttl"`
 	Reconnect          bool                        `json:"reconnect"`
@@ -59,6 +60,7 @@ func (p *Profile) Fields() logrus.Fields {
 		"profile_force_connect":    p.ForceConnect,
 		"profile_force_dns":        p.ForceDns,
 		"profile_sso_auth":         p.SsoAuth,
+		"profile_kem":              p.ServerKemPublicKey != "",
 		"profile_reconnect":        p.Reconnect,
 		"profile_timeout":          p.Timeout,
 		"profile_system_profile":   p.SystemProfile,
@@ -140,6 +142,7 @@ func (p *Profile) ImportSystemProfile(sprfl *sprofile.Sprofile) {
 	p.SsoAuth = sprfl.SsoAuth
 	p.ServerPublicKey = serverPublicKey
 	p.ServerBoxPublicKey = sprfl.ServerBoxPublicKey
+	p.ServerKemPublicKey = strings.Join(sprfl.ServerKemPublicKey, "")
 	p.RegistrationKey = sprfl.RegistrationKey
 	p.TokenTtl = sprfl.TokenTtl
 	p.Reconnect = true
