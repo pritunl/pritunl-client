@@ -2,6 +2,7 @@ package connection
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -531,6 +532,15 @@ func (w *Wg) WatchConnection() (err error) {
 	}
 	interval = interval * 2
 
+	// Server-configured keepalive timeout (ping_timeout_wg), mirrors
+	// the ping-restart behavior pushed to OpenVPN clients. Falls back
+	// to the server default of 120 when unset.
+	timeout := w.conn.Data.PingTimeoutWg
+	if timeout <= 0 {
+		timeout = 120
+	}
+	pingTimeout := time.Duration(timeout) * time.Second
+
 	if w.isNm() {
 		w.nmWaitConnected()
 	} else {
@@ -629,9 +639,9 @@ func (w *Wg) WatchConnection() (err error) {
 		start := time.Now()
 		var data *PingData
 		var final bool
-		for i := 0; i < 8; i++ {
+		for {
 			data, final, err = w.ping()
-			if err == nil || final || time.Since(start) > 15*time.Second {
+			if err == nil || final || time.Since(start) > pingTimeout {
 				break
 			}
 
@@ -735,7 +745,10 @@ func (w *Wg) ping() (data *PingData, final bool, err error) {
 	ctx := w.conn.Client.GetContext()
 	defer ctx.Cancel()
 
-	res, err := w.conn.Client.EncRequest(ctx, "PUT", reqUrl, ciph, reqBx)
+	reqCtx, reqCancel := context.WithTimeout(ctx, 15*time.Second)
+	defer reqCancel()
+
+	res, err := w.conn.Client.EncRequest(reqCtx, "PUT", reqUrl, ciph, reqBx)
 	if err != nil {
 		return
 	}
