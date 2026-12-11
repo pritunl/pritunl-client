@@ -103,6 +103,10 @@ func (o *Ovpn) GetPublicKey() string {
 	return ""
 }
 
+func (o *Ovpn) GetPskNonce() string {
+	return ""
+}
+
 func (o *Ovpn) GetReqPrefix() string {
 	return "ovpn"
 }
