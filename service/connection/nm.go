@@ -618,6 +618,10 @@ func (w *Wg) nmSettings(allowedIps []string) (settings nmSettings, err error) {
 			net.JoinHostPort(data.Hostname, strconv.Itoa(data.Port))),
 		"allowed-ips": dbus.MakeVariant(allowedIps),
 	}
+	if w.presharedKey != "" {
+		peer["preshared-key"] = dbus.MakeVariant(w.presharedKey)
+		peer["preshared-key-flags"] = dbus.MakeVariant(uint32(0))
+	}
 
 	wgSet := nmDict{
 		"private-key":            dbus.MakeVariant(w.privateKey),
