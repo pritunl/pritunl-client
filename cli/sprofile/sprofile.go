@@ -54,6 +54,7 @@ type Sprofile struct {
 	SyncToken             string                `json:"sync_token"`
 	ServerPublicKey       []string              `json:"server_public_key"`
 	ServerBoxPublicKey    string                `json:"server_box_public_key"`
+	ServerKemPublicKey    []string              `json:"server_kem_public_key"`
 	RegistrationKey       string                `json:"registration_key"`
 	OvpnData              string                `json:"ovpn_data"`
 	Password              string                `json:"password"`
