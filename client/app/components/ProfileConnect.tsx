@@ -253,6 +253,11 @@ export default class ProfileConnect extends React.Component<Props, State> {
 			serverPubKey = prfl.server_public_key.join("\n")
 		}
 
+		let serverKemPubKey = ""
+		if (prfl.server_kem_public_key) {
+			serverKemPubKey = prfl.server_kem_public_key.join("")
+		}
+
 		let connData: ProfileTypes.ProfileData = {
 			id: prfl.id,
 			mode: mode,
@@ -281,6 +286,7 @@ export default class ProfileConnect extends React.Component<Props, State> {
 			sso_auth: prfl.sso_auth,
 			server_public_key: serverPubKey,
 			server_box_public_key: prfl.server_box_public_key,
+			server_kem_public_key: serverKemPubKey,
 			token_ttl: prfl.token_ttl,
 			timeout: true,
 			reconnect: !(prfl.disable_reconnect || prfl.disable_reconnect_local),
