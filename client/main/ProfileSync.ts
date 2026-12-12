@@ -56,6 +56,7 @@ export interface Profile {
 	sync_token?: string
 	server_public_key?: string[]
 	server_box_public_key?: string
+	server_kem_public_key?: string[]
 	registration_key?: string
 	sync_time?: number
 	ovpn_data?: string
@@ -132,6 +133,7 @@ export function New(self: Profile): Profile {
 			sync_token: this.sync_token,
 			server_public_key: this.server_public_key,
 			server_box_public_key: this.server_box_public_key,
+			server_kem_public_key: this.server_kem_public_key,
 			registration_key: this.registration_key,
 			key_data: this.key_data,
 		})
@@ -163,6 +165,7 @@ export function New(self: Profile): Profile {
 		this.sync_hash = data.sync_hash
 		this.server_public_key = data.server_public_key
 		this.server_box_public_key = data.server_box_public_key
+		this.server_kem_public_key = data.server_kem_public_key
 	}
 
 	self.encryptKey = async function(data: string): Promise<string> {
