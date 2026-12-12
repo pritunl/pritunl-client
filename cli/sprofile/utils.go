@@ -55,6 +55,7 @@ type connectData struct {
 	SsoAuth            bool                  `json:"sso_auth"`
 	ServerPublicKey    string                `json:"server_public_key"`
 	ServerBoxPublicKey string                `json:"server_box_public_key"`
+	ServerKemPublicKey string                `json:"server_kem_public_key"`
 	TokenTtl           int                   `json:"token_ttl"`
 	Timeout            bool                  `json:"timeout"`
 	Reconnect          bool                  `json:"reconnect"`
@@ -744,6 +745,7 @@ func (s *Sprofile) Connect(mode string, auth *ConnectAuth) (err error) {
 		SsoAuth:            s.SsoAuth,
 		ServerPublicKey:    strings.Join(s.ServerPublicKey, "\n"),
 		ServerBoxPublicKey: s.ServerBoxPublicKey,
+		ServerKemPublicKey: strings.Join(s.ServerKemPublicKey, ""),
 		TokenTtl:           s.TokenTtl,
 		Timeout:            true,
 		Reconnect:          !(s.DisableReconnect || s.DisableReconnectLocal),
