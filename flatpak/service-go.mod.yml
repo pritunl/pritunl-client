@@ -49,15 +49,15 @@
   dest: service/vendor/github.com/sirupsen/logrus
   sha256: 4501f4e6b858bfdd997671fcdd2f647a3178b29b6b4d1344caa7c07517121dd0
 - type: archive
-  url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.59.0.zip
+  url: https://proxy.golang.org/golang.org/x/crypto/@v/v0.61.0.zip
   strip-components: 3
   dest: service/vendor/golang.org/x/crypto
-  sha256: b5cff645013a39d6b3348dce3c53eb452de71309f9a6831c5b12b3f8d6caf1d2
+  sha256: 65d1f92aa6115ad9e15e0e636e2ab81ec10e3975a91c648a42b63183cc2c0bc0
 - type: archive
-  url: https://proxy.golang.org/golang.org/x/sys/@v/v0.50.0.zip
+  url: https://proxy.golang.org/golang.org/x/sys/@v/v0.51.0.zip
   strip-components: 3
   dest: service/vendor/golang.org/x/sys
-  sha256: b115e8a144a7c9d1df3ffb8af20b283e162844b5b624a97ee342955cca69b9e6
+  sha256: 10f9cb628114e11cc863455fadc93013e1b666dc99267c37eb9125dabab4b02c
 - type: archive
   url: https://proxy.golang.org/github.com/bytedance/sonic/@v/v1.12.2.zip
   strip-components: 3
@@ -199,15 +199,15 @@
   dest: service/vendor/golang.org/x/arch
   sha256: 6249ec29f038889f1ce264d17e5c8a4f303e6281d8df361781a2c2669465315b
 - type: archive
-  url: https://proxy.golang.org/golang.org/x/net/@v/v0.62.0.zip
+  url: https://proxy.golang.org/golang.org/x/net/@v/v0.65.0.zip
   strip-components: 3
   dest: service/vendor/golang.org/x/net
-  sha256: 50e869800f4921e910eb6550369f937c7187d130a7f7f78a26ef9b589a7071a6
+  sha256: b3aebf558583782a18b000993e0c0c0322fd011db5170718cc4650a4c4dab36b
 - type: archive
-  url: https://proxy.golang.org/golang.org/x/text/@v/v0.44.0.zip
+  url: https://proxy.golang.org/golang.org/x/text/@v/v0.45.0.zip
   strip-components: 3
   dest: service/vendor/golang.org/x/text
-  sha256: e51c60a7d121a493048b1638023983ce183bd5d70df1db495423ce1415663202
+  sha256: 548fc71c2caac7220b40ec9df5dd11f66f75879f9e27e674804825fb008521a0
 - type: archive
   url: https://proxy.golang.org/google.golang.org/protobuf/@v/v1.34.2.zip
   strip-components: 2
