@@ -782,17 +782,10 @@ export function tarRead(pth: string): Promise<TarData[]> {
 
 	return tar.list({
 		file: pth,
-		onReadEntry: (entry: tar.ReadEntry) => {
-			let data = ""
-
-			entry.on("data", (content: Buffer) => {
-				data += content.toString()
-			})
-			entry.on("end", () => {
-				files.push({
-					path: entry.path,
-					data: data,
-				})
+		onEntry: async (entry: tar.ReadEntry): Promise<void> => {
+			files.push({
+				path: entry.path,
+				data: await entry.text(),
 			})
 		},
 	}).then(() => {
