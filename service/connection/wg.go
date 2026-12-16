@@ -540,9 +540,7 @@ func (w *Wg) WatchConnection() (err error) {
 				return
 			}
 
-			if i%interval == 0 {
-				go w.ping()
-			}
+			w.triggerHandshake()
 
 			err = w.updateHandshake()
 			if err != nil {
@@ -671,6 +669,17 @@ func (w *Wg) WatchConnection() (err error) {
 			return
 		}
 	}
+}
+
+func (w *Wg) triggerHandshake() {
+	conn, err := net.Dial("udp4", net.JoinHostPort(
+		w.conn.Data.GatewayAddr, wgHandshakePort))
+	if err != nil {
+		return
+	}
+
+	_, _ = conn.Write([]byte{0})
+	_ = conn.Close()
 }
 
 func (w *Wg) updateHandshake() (err error) {
