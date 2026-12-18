@@ -13,6 +13,7 @@ type State struct {
 	conn               *Connection
 	startTime          time.Time
 	id                 string
+	lock               sync.Mutex
 	stop               bool
 	lastStopCheckStack string
 	lastStopCheckTime  time.Time
@@ -28,16 +29,22 @@ type State struct {
 }
 
 func (s *State) Fields() logrus.Fields {
+	s.lock.Lock()
+	stop := s.stop
+	noReconnect := s.noReconnect
+	closed := s.closed
+	s.lock.Unlock()
+
 	return logrus.Fields{
 		"state_id":                 s.id,
 		"state_time":               s.startTime,
-		"state_stop":               s.stop,
+		"state_stop":               stop,
 		"state_deadline":           s.deadline,
 		"state_delay":              s.delay,
-		"state_no_reconnect":       s.noReconnect,
+		"state_no_reconnect":       noReconnect,
 		"state_interactive":        s.interactive,
 		"state_system_interactive": s.systemInteractive,
-		"state_closed":             s.closed,
+		"state_closed":             closed,
 		"state_closed_waiters":     len(s.closeWaiters),
 		"state_temp_paths":         s.tempPaths,
 	}
@@ -70,7 +77,12 @@ func (s *State) IsReconnect() bool {
 	if GlobalStore.IsStop(s.conn.Id) {
 		return false
 	}
-	return !s.noReconnect && s.conn.Profile.Reconnect
+
+	s.lock.Lock()
+	noReconnect := s.noReconnect
+	s.lock.Unlock()
+
+	return !noReconnect && s.conn.Profile.Reconnect
 }
 
 func (s *State) IsInteractive() bool {
@@ -78,29 +90,43 @@ func (s *State) IsInteractive() bool {
 }
 
 func (s *State) NoReconnect(reason string) {
+	s.lock.Lock()
 	if s.noReconnect {
+		s.lock.Unlock()
 		return
 	}
+	s.noReconnect = true
+	s.lock.Unlock()
+
 	logrus.WithFields(s.conn.Fields(logrus.Fields{
 		"reason": reason,
 	})).Info("connection: Stopping reconnect")
-	s.noReconnect = true
 }
 
 func (s *State) stopWatch() {
 	for {
 		time.Sleep(1 * time.Second)
-		if s.closed {
+
+		s.lock.Lock()
+		closed := s.closed
+		lastCheckTime := s.lastStopCheckTime
+		lastCheckStack := s.lastStopCheckStack
+		s.lock.Unlock()
+
+		if closed {
 			return
 		}
 
-		if time.Since(s.lastStopCheckTime) > 3*time.Minute {
+		if time.Since(lastCheckTime) > 3*time.Minute {
 			logrus.WithFields(s.conn.Fields(logrus.Fields{
-				"last_stop_check": s.lastStopCheckTime.Format(
+				"last_stop_check": lastCheckTime.Format(
 					"2006-01-02 15:04:05"),
-				"trace": s.lastStopCheckStack,
+				"trace": lastCheckStack,
 			})).Info("state: Detected dead state")
+
+			s.lock.Lock()
 			s.lastStopCheckTime = time.Now()
+			s.lock.Unlock()
 		}
 	}
 }
@@ -111,23 +137,32 @@ func (s *State) SetStop() {
 	// 		"state: Profile already in stop")
 	// 	return
 	// }
+	s.lock.Lock()
 	s.stop = true
+	s.lock.Unlock()
 }
 
 func (s *State) IsStop() bool {
 	trace := utils.GetStackTrace()
 
+	s.lock.Lock()
 	s.lastStopCheckTime = time.Now()
 	s.lastStopCheckStack = trace
+	stop := s.stop
+	s.lock.Unlock()
 
-	if Shutdown || s.stop {
+	if Shutdown || stop {
 		return true
 	}
 	return false
 }
 
 func (s *State) IsStopFast() bool {
-	if Shutdown || s.stop {
+	s.lock.Lock()
+	stop := s.stop
+	s.lock.Unlock()
+
+	if Shutdown || stop {
 		return true
 	}
 	return false
@@ -195,7 +230,9 @@ func (s *State) Close() {
 		}
 		return
 	}
+	s.lock.Lock()
 	s.closed = true
+	s.lock.Unlock()
 
 	if LogClose {
 		logrus.WithFields(s.conn.Fields(logrus.Fields{
