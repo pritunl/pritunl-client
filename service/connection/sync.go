@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -203,12 +202,8 @@ func (c *Connection) syncConnRequest() (body []byte, err error) {
 		return
 	}
 
-	body, err = io.ReadAll(res.Body)
+	body, err = utils.ReadLimit(res.Body, sprofile.SyncBodyLimit)
 	if err != nil {
-		body = nil
-		err = &errortypes.ReadError{
-			errors.Wrap(err, "connection: Failed to read gateway sync body"),
-		}
 		return
 	}
 
