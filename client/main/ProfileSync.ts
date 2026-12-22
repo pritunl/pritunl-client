@@ -6,6 +6,7 @@ import * as Logger from "./Logger"
 import * as Errors from "./Errors"
 import Config from "./Config"
 import * as Utils from "./Utils"
+import * as SyncUtils from "../app/utils/SyncUtils"
 
 export interface RemoteData {
 	priority: number
@@ -161,11 +162,14 @@ export function New(self: Profile): Profile {
 		this.token_ttl = data.token_ttl
 		this.disable_reconnect = data.disable_reconnect
 		this.restrict_client = data.restrict_client
-		this.sync_hosts = data.sync_hosts
-		this.sync_hash = data.sync_hash
-		this.server_public_key = data.server_public_key
-		this.server_box_public_key = data.server_box_public_key
-		this.server_kem_public_key = data.server_kem_public_key
+		this.sync_hosts = data.sync_hosts || this.sync_hosts
+		this.sync_hash = data.sync_hash || this.sync_hash
+		this.server_public_key = data.server_public_key ||
+			this.server_public_key
+		this.server_box_public_key = data.server_box_public_key ||
+			this.server_box_public_key
+		this.server_kem_public_key = data.server_kem_public_key ||
+			this.server_kem_public_key
 	}
 
 	self.encryptKey = async function(data: string): Promise<string> {
@@ -340,120 +344,22 @@ export function New(self: Profile): Profile {
 	}
 
 	self._importSync = async function(data: string): Promise<void> {
-		let sIndex: number
-		let eIndex: number
-		let tlsAuth = ""
-		let cert = ""
-		let key = ""
-		let jsonData = ""
-		let jsonFound: boolean = null
-
-		let origData = await this.readData()
-
-		let dataLines = origData.split("\n")
-		let line: string
-		let uvId: string
-		let uvName: string
-		for (let i = 0; i < dataLines.length; i++) {
-			line = dataLines[i]
-
-			if (line.startsWith("setenv UV_ID ")) {
-				uvId = line
-			} else if (line.startsWith("setenv UV_NAME ")) {
-				uvName = line
-			}
+		let curData = await this.readData()
+		if (!curData) {
+			throw new Errors.ReadError(null,
+				"ProfileSync: Failed to read profile data for sync",
+				{profile_id: this.id})
 		}
 
-		dataLines = data.split("\n")
-		data = ""
-		for (let i = 0; i < dataLines.length; i++) {
-			line = dataLines[i]
+		let syncData = SyncUtils.merge(curData, data)
 
-			if (jsonFound === null && line === "#{") {
-				jsonFound = true
-			}
-
-			if (jsonFound === true && line.startsWith("#")) {
-				if (line === "#}") {
-					jsonFound = false
-				}
-				jsonData += line.replace("#", "")
-			} else {
-				if (line.startsWith("setenv UV_ID ")) {
-					line = uvId
-				} else if (line.startsWith("setenv UV_NAME ")) {
-					line = uvName
-				}
-
-				data += line + "\n"
-			}
-		}
-
-		let confData: Profile
-		try {
-			confData = JSON.parse(jsonData)
-		} catch (err) {
-		}
-
-		if (confData) {
+		if (syncData.conf) {
 			this.sync_time = Math.round(Date.now() / 1000)
-			this.upsertConf(confData)
+			this.upsertConf(syncData.conf)
 			await this.writeConf()
 		}
 
-		let curData = ""
-		try {
-			curData = await this.readData()
-		} catch (err) {
-			Logger.error(err)
-			return
-		}
-
-		if (curData.indexOf("key-direction") >= 0 && data.indexOf(
-				"key-direction") < 0) {
-			tlsAuth += "key-direction 1\n"
-		}
-
-		sIndex = curData.indexOf("<tls-auth>")
-		eIndex = curData.indexOf("</tls-auth>")
-		if (sIndex >= 0 && eIndex >= 0) {
-			tlsAuth += curData.substring(sIndex, eIndex + 11) + "\n"
-		}
-
-		sIndex = curData.indexOf("<tls-crypt>")
-		eIndex = curData.indexOf("</tls-crypt>")
-		if (sIndex >= 0 && eIndex >= 0) {
-			tlsAuth += curData.substring(sIndex, eIndex + 12) + "\n"
-		}
-
-		if (data.includes("<cert>") && data.includes("</cert>")) {
-			sIndex = data.indexOf("<cert>")
-			eIndex = data.indexOf("</cert>")
-			if (sIndex >= 0 && eIndex >= 0) {
-				cert = data.substring(sIndex, eIndex + 7) + "\n"
-			}
-		}
-
-		if (!cert) {
-			sIndex = curData.indexOf("<cert>")
-			eIndex = curData.indexOf("</cert>")
-			if (sIndex >= 0 && eIndex >= 0) {
-				cert = curData.substring(sIndex, eIndex + 7) + "\n"
-			}
-		}
-
-		sIndex = curData.indexOf("<key>")
-		eIndex = curData.indexOf("</key>")
-		if (sIndex >= 0 && eIndex >= 0) {
-			key = curData.substring(sIndex, eIndex + 6) + "\n"
-		}
-
-		try {
-			await this.writeData(data + tlsAuth + cert + key)
-		} catch (err) {
-			Logger.error(err)
-			return
-		}
+		await this.writeData(syncData.data)
 	}
 
 	self._sync = function(bodyStr: string): Promise<string> {
