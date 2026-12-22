@@ -254,11 +254,21 @@ func (s *Sprofile) upsertConf(conf *userConf) {
 	s.TokenTtl = conf.TokenTtl
 	s.DisableReconnect = conf.DisableReconnect
 	s.RestrictClient = conf.RestrictClient
-	s.SyncHosts = conf.SyncHosts
-	s.SyncHash = conf.SyncHash
-	s.ServerPublicKey = conf.ServerPublicKey
-	s.ServerBoxPublicKey = conf.ServerBoxPublicKey
-	s.ServerKemPublicKey = conf.ServerKemPublicKey
+	if len(conf.SyncHosts) > 0 {
+		s.SyncHosts = conf.SyncHosts
+	}
+	if conf.SyncHash != "" {
+		s.SyncHash = conf.SyncHash
+	}
+	if len(conf.ServerPublicKey) > 0 {
+		s.ServerPublicKey = conf.ServerPublicKey
+	}
+	if conf.ServerBoxPublicKey != "" {
+		s.ServerBoxPublicKey = conf.ServerBoxPublicKey
+	}
+	if len(conf.ServerKemPublicKey) > 0 {
+		s.ServerKemPublicKey = conf.ServerKemPublicKey
+	}
 }
 
 // ensureFileMode restricts profile files to the owner as the desktop
