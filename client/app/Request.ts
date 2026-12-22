@@ -76,6 +76,7 @@ export class Request {
 	path: string
 	headers: Map<string, string>
 	data: string
+	maxSize: number
 
 	constructor() {
 		this.headers = new Map<string, string>()
@@ -113,6 +114,11 @@ export class Request {
 
 	timeout(timeout: number): Request {
 		this.ttl = timeout * 1000
+		return this
+	}
+
+	limit(size: number): Request {
+		this.maxSize = size
 		return this
 	}
 
@@ -211,9 +217,20 @@ export class Request {
 
 				let callback = (nodeResp: http.IncomingMessage) => {
 					let resp = new Response(nodeResp)
+					let size = 0
 
 					nodeResp.on("data", (data) => {
 						if (data) {
+							size += data.length
+							if (this.maxSize && size > this.maxSize) {
+								let err = this.parseError(null,
+									"Request: Response size limit exceeded")
+								req.destroy(err)
+								Logger.error(err)
+								reject(err)
+								return
+							}
+
 							resp.data += data.toString()
 						}
 					})
