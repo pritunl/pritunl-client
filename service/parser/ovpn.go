@@ -8,6 +8,7 @@ import (
 
 	"github.com/dropbox/godropbox/container/set"
 	"github.com/pritunl/pritunl-client/service/constants"
+	"github.com/pritunl/pritunl-client/service/utils"
 	"github.com/sirupsen/logrus"
 )
 
@@ -289,35 +290,40 @@ func Import(data string, remotes []Remote,
 		}
 
 		if inCa {
-			if line == "</ca>" {
+			if isBlockEnd(line, "</ca>") {
 				inCa = false
 				continue
 			}
-			o.CaCert += line + "\n"
+			o.CaCert += utils.FilterPem(line) + "\n"
+			continue
 		} else if inTlsAuth {
-			if line == "</tls-auth>" {
+			if isBlockEnd(line, "</tls-auth>") {
 				inTlsAuth = false
 				continue
 			}
-			o.TlsAuth += line + "\n"
+			o.TlsAuth += utils.FilterPem(line) + "\n"
+			continue
 		} else if inTlsCrypt {
-			if line == "</tls-crypt>" {
+			if isBlockEnd(line, "</tls-crypt>") {
 				inTlsCrypt = false
 				continue
 			}
-			o.TlsCrypt += line + "\n"
+			o.TlsCrypt += utils.FilterPem(line) + "\n"
+			continue
 		} else if inCert {
-			if line == "</cert>" {
+			if isBlockEnd(line, "</cert>") {
 				inCert = false
 				continue
 			}
-			o.Cert += line + "\n"
+			o.Cert += utils.FilterPem(line) + "\n"
+			continue
 		} else if inKey {
-			if line == "</key>" {
+			if isBlockEnd(line, "</key>") {
 				inKey = false
 				continue
 			}
-			o.Key += line + "\n"
+			o.Key += utils.FilterPem(line) + "\n"
+			continue
 		}
 
 		lines := strings.Split(line, " ")
@@ -357,6 +363,13 @@ func Import(data string, remotes []Remote,
 			}
 			break
 		case "dev":
+			if len(lines) < 2 {
+				logrus.WithFields(logrus.Fields{
+					"line": line,
+				}).Warn("parser: Configuration line ignored [43]")
+				continue
+			}
+
 			switch strings.ToLower(lines[1]) {
 			case "tun":
 				o.Dev = "tun"
@@ -367,6 +380,13 @@ func Import(data string, remotes []Remote,
 			}
 			break
 		case "dev-type":
+			if len(lines) < 2 {
+				logrus.WithFields(logrus.Fields{
+					"line": line,
+				}).Warn("parser: Configuration line ignored [44]")
+				continue
+			}
+
 			switch strings.ToLower(lines[1]) {
 			case "tun":
 				o.DevType = "tun"
@@ -377,6 +397,13 @@ func Import(data string, remotes []Remote,
 			}
 			break
 		case "data-ciphers":
+			if len(lines) < 2 {
+				logrus.WithFields(logrus.Fields{
+					"line": line,
+				}).Warn("parser: Configuration line ignored [45]")
+				continue
+			}
+
 			ciphersSet := set.NewSet()
 			ciphers := []string{}
 			for _, cipher := range strings.Split(lines[1], ":") {
@@ -840,7 +867,23 @@ func Import(data string, remotes []Remote,
 		o.DevType = "tun"
 	}
 
-	o.Remotes = remotes
+	for _, remote := range remotes {
+		host := FilterHostStr(remote.Host, 200)
+
+		if host != remote.Host {
+			logrus.WithFields(logrus.Fields{
+				"orig_host": remote.Host,
+				"new_host":  host,
+			}).Warn("parser: Remote host filtered")
+		}
+
+		if host == "" {
+			continue
+		}
+
+		remote.Host = host
+		o.Remotes = append(o.Remotes, remote)
+	}
 
 	return
 }
