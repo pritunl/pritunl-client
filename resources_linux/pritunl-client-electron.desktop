@@ -5,6 +5,6 @@ Exec=/usr/lib/pritunl_client_electron/Pritunl
 Terminal=false
 Type=Application
 StartupNotify=false
-Icon=pritunl_client_electron
+Icon=pritunl-client
 Categories=Network;TrayIcon;
 StartupWMClass=pritunl
