@@ -130,15 +130,11 @@ modules:
       - install -Dm644 com.pritunl.client.metainfo.xml
         /app/share/metainfo/com.pritunl.client.metainfo.xml
       - |
-        for size in 16x16 22x22 24x24 32x32 48x48 64x64 128x128 256x256 512x512; do
-          install -Dm644 ../resources_linux/icons/$size/apps/pritunl_client_electron.png \
-            /app/share/icons/hicolor/$size/apps/com.pritunl.client.png
-        done
-        install -Dm644 ../resources_linux/icons/scalable/apps/pritunl_client_electron.svg \
+        install -Dm644 ../resources_linux/icons/scalable/apps/pritunl-client.svg \
           /app/share/icons/hicolor/scalable/apps/com.pritunl.client.svg
-        install -Dm644 ../resources_linux/numix_icons/Numix-Circle/48/apps/pritunl_client_electron.svg \
+        install -Dm644 ../resources_linux/numix_icons/Numix-Circle/48/apps/pritunl-client.svg \
           /app/share/icons/Numix-Circle/48/apps/com.pritunl.client.svg
-        install -Dm644 ../resources_linux/numix_icons/Numix-Square/48/apps/pritunl_client_electron.svg \
+        install -Dm644 ../resources_linux/numix_icons/Numix-Square/48/apps/pritunl-client.svg \
           /app/share/icons/Numix-Square/48/apps/com.pritunl.client.svg
     sources:
       - type: git
