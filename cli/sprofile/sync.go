@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
 	"net/http"
 	"strconv"
@@ -180,8 +181,23 @@ func (s *Sprofile) syncRequest(host string) (conf string, err error) {
 		return
 	}
 
+	body, err := io.ReadAll(io.LimitReader(resp.Body, syncBodyLimit+1))
+	if err != nil {
+		err = errortypes.RequestError{
+			errors.Wrap(err, "sprofile: Failed to read sync response"),
+		}
+		return
+	}
+
+	if len(body) > syncBodyLimit {
+		err = errortypes.ParseError{
+			errors.New("sprofile: Sync response exceeds size limit"),
+		}
+		return
+	}
+
 	data := &syncData{}
-	err = json.NewDecoder(resp.Body).Decode(data)
+	err = json.Unmarshal(body, data)
 	if err != nil {
 		err = errortypes.ParseError{
 			errors.Wrap(err, "sprofile: Failed to parse sync response"),
@@ -262,95 +278,49 @@ func (s *Sprofile) importSync(data string) (err error) {
 		return
 	}
 
-	uvId := ""
-	uvName := ""
-	for _, line := range strings.Split(curData, "\n") {
-		if strings.HasPrefix(line, "setenv UV_ID ") {
-			uvId = line
-		} else if strings.HasPrefix(line, "setenv UV_NAME ") {
-			uvName = line
-		}
+	curConf, err := parseSyncConf(curData)
+	if err != nil {
+		return
 	}
 
-	jsonData := ""
-	jsonFound := false
-	jsonLoaded := false
-	newData := ""
+	newConf, err := parseSyncConf(data)
+	if err != nil {
+		return
+	}
 
-	for _, line := range strings.Split(data, "\n") {
-		if !jsonLoaded && !jsonFound && line == "#{" {
-			jsonFound = true
-			jsonLoaded = true
-		}
-
-		if jsonFound && strings.HasPrefix(line, "#") {
-			if line == "#}" {
-				jsonFound = false
+	var conf *userConf
+	if newConf.header != "" {
+		conf = &userConf{}
+		err = json.Unmarshal([]byte(newConf.header), conf)
+		if err != nil {
+			err = errortypes.ParseError{
+				errors.Wrap(err, "sprofile: Failed to parse sync header"),
 			}
-			jsonData += strings.Replace(line, "#", "", 1)
-		} else {
-			if strings.HasPrefix(line, "setenv UV_ID ") && uvId != "" {
-				line = uvId
-			} else if strings.HasPrefix(line, "setenv UV_NAME ") &&
-				uvName != "" {
+			return
+		}
 
-				line = uvName
-			}
-
-			newData += line + "\n"
+		err = conf.filterSync()
+		if err != nil {
+			return
 		}
 	}
 
-	if jsonData != "" {
-		conf := &userConf{}
-		e := json.Unmarshal([]byte(jsonData), conf)
-		if e == nil {
-			s.SyncTime = time.Now().Unix()
-			s.upsertConf(conf)
+	newData, err := curConf.merge(newConf)
+	if err != nil {
+		return
+	}
 
-			err = s.writeConf()
-			if err != nil {
-				return
-			}
+	if conf != nil {
+		s.SyncTime = time.Now().Unix()
+		s.upsertConf(conf)
+
+		err = s.writeConf()
+		if err != nil {
+			return
 		}
 	}
 
-	tlsAuth := ""
-	if strings.Contains(curData, "key-direction") &&
-		!strings.Contains(newData, "key-direction") {
-
-		tlsAuth += "key-direction 1\n"
-	}
-
-	block := extractBlock(curData, "<tls-auth>", "</tls-auth>")
-	if block != "" {
-		tlsAuth += block + "\n"
-	}
-
-	block = extractBlock(curData, "<tls-crypt>", "</tls-crypt>")
-	if block != "" {
-		tlsAuth += block + "\n"
-	}
-
-	cert := ""
-	block = extractBlock(newData, "<cert>", "</cert>")
-	if block != "" {
-		cert = block + "\n"
-	}
-	if cert == "" {
-		block = extractBlock(curData, "<cert>", "</cert>")
-		if block != "" {
-			cert = block + "\n"
-		}
-	}
-
-	key := ""
-	block = extractBlock(curData, "<key>", "</key>")
-	if block != "" {
-		key = block + "\n"
-	}
-
-	err = s.writeData(newData + tlsAuth + cert + key)
+	err = s.writeData(newData)
 	if err != nil {
 		return
 	}
