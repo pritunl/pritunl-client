@@ -931,7 +931,15 @@ func (c *Client) encryptReqBox(method string, reqPath string,
 			return
 		}
 
-		userPrivKey = userPrivKeyInf.(*rsa.PrivateKey)
+		userPrivKeyRsa, ok := userPrivKeyInf.(*rsa.PrivateKey)
+		if !ok {
+			err = &errortypes.ParseError{
+				errors.New("profile: Unsupported private key type"),
+			}
+			return
+		}
+
+		userPrivKey = userPrivKeyRsa
 	}
 
 	reqHash := sha512.Sum512([]byte(strings.Join(boxFields, "&")))
@@ -1232,7 +1240,20 @@ func (c *Client) Disconnected() {
 	if c.conn.State.IsReconnect() {
 		logrus.WithFields(c.conn.Fields(nil)).Info(
 			"profile: Disconnected with restart")
-		go c.conn.Restart()
+
+		go func() {
+			defer func() {
+				panc := recover()
+				if panc != nil {
+					logrus.WithFields(c.conn.Fields(logrus.Fields{
+						"trace": string(debug.Stack()),
+						"panic": panc,
+					})).Error("profile: Restart connection panic")
+				}
+			}()
+
+			c.conn.Restart()
+		}()
 	} else {
 		logrus.WithFields(c.conn.Fields(nil)).Info(
 			"profile: Disconnected without restart")
