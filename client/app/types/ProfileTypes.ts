@@ -2,6 +2,7 @@
 import * as Constants from "../Constants"
 import * as Auth from "../Auth"
 import * as MiscUtils from "../utils/MiscUtils"
+import * as SyncUtils from "../utils/SyncUtils"
 import * as Request from "../Request"
 import * as RequestUtils from "../utils/RequestUtils"
 import * as ProfileActions from "../actions/ProfileActions"
@@ -596,11 +597,14 @@ export function New(self: Profile): Profile {
 		this.token_ttl = data.token_ttl
 		this.disable_reconnect = data.disable_reconnect
 		this.restrict_client = data.restrict_client
-		this.sync_hosts = data.sync_hosts
-		this.sync_hash = data.sync_hash
-		this.server_public_key = data.server_public_key
-		this.server_box_public_key = data.server_box_public_key
-		this.server_kem_public_key = data.server_kem_public_key
+		this.sync_hosts = data.sync_hosts || this.sync_hosts
+		this.sync_hash = data.sync_hash || this.sync_hash
+		this.server_public_key = data.server_public_key ||
+			this.server_public_key
+		this.server_box_public_key = data.server_box_public_key ||
+			this.server_box_public_key
+		this.server_kem_public_key = data.server_kem_public_key ||
+			this.server_kem_public_key
 	}
 
 	self.convertSystem = async function(): Promise<void> {
@@ -884,120 +888,22 @@ export function New(self: Profile): Profile {
 	}
 
 	self._importSync = async function(data: string): Promise<void> {
-		let sIndex
-		let eIndex
-		let tlsAuth = ""
-		let cert = ""
-		let key = ""
-		let jsonData = ""
-		let jsonFound = null
-
-		let origData = await this.readData()
-
-		let dataLines = origData.split("\n")
-		let line
-		let uvId
-		let uvName
-		for (let i = 0; i < dataLines.length; i++) {
-			line = dataLines[i]
-
-			if (line.startsWith("setenv UV_ID ")) {
-				uvId = line
-			} else if (line.startsWith("setenv UV_NAME ")) {
-				uvName = line
-			}
+		let curData = await this.readData()
+		if (!curData) {
+			throw new Errors.ReadError(null,
+				"Profiles: Failed to read profile data for sync",
+				{profile_id: this.id})
 		}
 
-		dataLines = data.split("\n")
-		data = ""
-		for (let i = 0; i < dataLines.length; i++) {
-			line = dataLines[i]
+		let syncData = SyncUtils.merge(curData, data)
 
-			if (jsonFound === null && line === "#{") {
-				jsonFound = true
-			}
-
-			if (jsonFound === true && line.startsWith("#")) {
-				if (line === "#}") {
-					jsonFound = false
-				}
-				jsonData += line.replace("#", "")
-			} else {
-				if (line.startsWith("setenv UV_ID ")) {
-					line = uvId
-				} else if (line.startsWith("setenv UV_NAME ")) {
-					line = uvName
-				}
-
-				data += line + '\n'
-			}
-		}
-
-		let confData
-		try {
-			confData = JSON.parse(jsonData)
-		} catch {
-		}
-
-		if (confData) {
+		if (syncData.conf) {
 			this.sync_time = Math.round(Date.now() / 1000)
-			this.upsertConf(confData);
-			await this.writeConf();
+			this.upsertConf(syncData.conf)
+			await this.writeConf()
 		}
 
-		let curData = ""
-		try {
-			curData = await this.readData()
-		} catch (err) {
-			Logger.error(err)
-			return
-		}
-
-		if (curData.indexOf("key-direction") >= 0 && data.indexOf(
-				"key-direction") < 0) {
-			tlsAuth += "key-direction 1\n"
-		}
-
-		sIndex = curData.indexOf("<tls-auth>")
-		eIndex = curData.indexOf("</tls-auth>")
-		if (sIndex >= 0 &&  eIndex >= 0) {
-			tlsAuth += curData.substring(sIndex, eIndex + 11) + "\n"
-		}
-
-		sIndex = curData.indexOf("<tls-crypt>")
-		eIndex = curData.indexOf("</tls-crypt>")
-		if (sIndex >= 0 &&  eIndex >= 0) {
-			tlsAuth += curData.substring(sIndex, eIndex + 12) + "\n"
-		}
-
-		if (data.includes("<cert>") && data.includes("</cert>")) {
-			sIndex = data.indexOf("<cert>")
-			eIndex = data.indexOf("</cert>")
-			if (sIndex >= 0 && eIndex >= 0) {
-				cert = data.substring(sIndex, eIndex + 7) + "\n"
-			}
-		}
-
-		if (!cert) {
-			sIndex = curData.indexOf("<cert>")
-			eIndex = curData.indexOf("</cert>")
-			if (sIndex >= 0 && eIndex >= 0) {
-				cert = curData.substring(sIndex, eIndex + 7) + "\n"
-			}
-		}
-
-		sIndex = curData.indexOf("<key>")
-		eIndex = curData.indexOf("</key>")
-		if (sIndex >= 0 && eIndex >= 0) {
-			key = curData.substring(sIndex, eIndex + 6) + "\n"
-		}
-
-		try {
-			await this.writeData(data + tlsAuth + cert + key)
-		} catch (err) {
-		 Logger.error(err)
-			return
-		}
+		await this.writeData(syncData.data)
 	}
 
 	self._sync = function(syncHost: string): Promise<string> {
@@ -1024,6 +930,7 @@ export function New(self: Profile): Profile {
 			req.get(path)
 				.tcp(syncHost)
 				.timeout(5)
+				.limit(SyncUtils.bodyLimit)
 				.secure(false)
 				.set("Auth-Token", Auth.token)
 				.set("User-Agent", "pritunl")
