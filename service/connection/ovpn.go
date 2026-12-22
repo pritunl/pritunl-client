@@ -621,6 +621,12 @@ func (o *Ovpn) writeAuth(authToken string) (pth string, err error) {
 		password = "$x$" + ciphertext64
 	} else if o.conn.Profile.ServerPublicKey != "" {
 		block, _ := pem.Decode([]byte(o.conn.Profile.ServerPublicKey))
+		if block == nil {
+			err = &errortypes.ParseError{
+				errors.New("profile: Failed to decode public key"),
+			}
+			return
+		}
 
 		pub, e := x509.ParsePKCS1PublicKey(block.Bytes)
 		if e != nil {
