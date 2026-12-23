@@ -27,6 +27,7 @@ import (
 var (
 	ipReg             = regexp.MustCompile(`(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)){3}`)
 	profileReg        = regexp.MustCompile(`[^a-z0-9_\- ]+`)
+	ovpnIfaceReg      = regexp.MustCompile(`device \[(.+)\] opened$|(?:TUN/TAP|DCO) device ([^\s\[\]]+) opened$|Opened utun device (\S+)$`)
 	restartLock       sync.Mutex
 	cachedPublicAddr4 = ""
 	cachedPublicAddr6 = ""
@@ -446,4 +447,40 @@ func getGatewayAddr(clientAddr string) string {
 	}
 
 	return gateway.String()
+}
+
+func getAddrIface(addr string) string {
+	clientAddr, err := netip.ParseAddr(strings.SplitN(addr, "/", 2)[0])
+	if err != nil {
+		return ""
+	}
+
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+
+	for _, iface := range ifaces {
+		ifaceAddrs, e := iface.Addrs()
+		if e != nil {
+			continue
+		}
+
+		for _, ifaceAddr := range ifaceAddrs {
+			var ip net.IP
+			switch ifaceAddr := ifaceAddr.(type) {
+			case *net.IPNet:
+				ip = ifaceAddr.IP
+			case *net.IPAddr:
+				ip = ifaceAddr.IP
+			}
+
+			ifaceIp, ok := netip.AddrFromSlice(ip)
+			if ok && ifaceIp.Unmap() == clientAddr.Unmap() {
+				return iface.Name
+			}
+		}
+	}
+
+	return ""
 }
