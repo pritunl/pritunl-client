@@ -18,6 +18,10 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+const (
+	errorBodyLimit = 65536
+)
+
 var (
 	clientTransport = &http.Transport{
 		DisableKeepAlives:   true,
@@ -282,12 +286,33 @@ func GetPublicAddress6() (addr6 string, err error) {
 	return
 }
 
+func ReadLimit(reader io.Reader, limit int64) (data []byte, err error) {
+	data, err = io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		data = nil
+		err = &errortypes.ReadError{
+			errors.Wrap(err, "utils: Failed to read body"),
+		}
+		return
+	}
+
+	if int64(len(data)) > limit {
+		data = nil
+		err = &errortypes.ReadError{
+			errors.New("utils: Body exceeds size limit"),
+		}
+		return
+	}
+
+	return
+}
+
 func ParseRequestError(res *http.Response, message string) (
 	fields logrus.Fields, err error) {
 
 	resBody := ""
 
-	data, err := io.ReadAll(res.Body)
+	data, err := io.ReadAll(io.LimitReader(res.Body, errorBodyLimit))
 	if err == nil {
 		resBody = string(data)
 	}
@@ -314,7 +339,7 @@ func ParseRequestError(res *http.Response, message string) (
 func LogRequestError(res *http.Response, message string) (err error) {
 	resBody := ""
 
-	data, err := io.ReadAll(res.Body)
+	data, err := io.ReadAll(io.LimitReader(res.Body, errorBodyLimit))
 	if err == nil {
 		resBody = string(data)
 	}
