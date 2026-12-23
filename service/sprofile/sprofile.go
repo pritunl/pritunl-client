@@ -346,54 +346,20 @@ func (s *Sprofile) PushOutput(line string) (err error) {
 }
 
 func (s *Sprofile) syncUpdate(data string) (updated bool, err error) {
-	sIndex := 0
-	eIndex := 0
-	tlsAuth := ""
-	tlsCrypt := ""
-	cert := ""
-	key := ""
-	jsonData := ""
-	jsonFound := false
-	jsonLoaded := false
-
-	dataLines := strings.Split(s.OvpnData, "\n")
-	uvId := ""
-	uvName := ""
-	for _, line := range dataLines {
-		if strings.HasPrefix(line, "setenv UV_ID ") {
-			uvId = line
-		} else if strings.HasPrefix(line, "setenv UV_NAME ") {
-			uvName = line
-		}
+	curConf, err := parseSyncConf(s.OvpnData)
+	if err != nil {
+		return
 	}
 
-	dataLines = strings.Split(data, "\n")
-	data = ""
-	for _, line := range dataLines {
-		if !jsonLoaded && !jsonFound && line == "#{" {
-			jsonFound = true
-			jsonLoaded = true
-		}
-
-		if jsonFound && strings.HasPrefix(line, "#") {
-			if line == "#}" {
-				jsonFound = false
-			}
-			jsonData += strings.Replace(line, "#", "", 1)
-		} else {
-			if strings.HasPrefix(line, "setenv UV_ID ") {
-				line = uvId
-			} else if strings.HasPrefix(line, "setenv UV_NAME ") {
-				line = uvName
-			}
-
-			data += line + "\n"
-		}
+	newConf, err := parseSyncConf(data)
+	if err != nil {
+		return
 	}
 
-	if jsonLoaded {
-		confData := &Sprofile{}
-		err = json.Unmarshal([]byte(jsonData), confData)
+	var confData *Sprofile
+	if newConf.header != "" {
+		confData = &Sprofile{}
+		err = json.Unmarshal([]byte(newConf.header), confData)
 		if err != nil {
 			err = &errortypes.ParseError{
 				errors.Wrap(err, "profile: Failed to parse sync conf data"),
@@ -401,16 +367,40 @@ func (s *Sprofile) syncUpdate(data string) (updated bool, err error) {
 			return
 		}
 
+		err = confData.filterSync()
+		if err != nil {
+			return
+		}
+	}
+
+	ovpnData, err := curConf.merge(newConf)
+	if err != nil {
+		return
+	}
+
+	if confData != nil {
 		if confData.Name != "" {
 			s.Name = confData.Name
 		}
 		s.Wg = confData.Wg
-		s.OrganizationId = confData.OrganizationId
-		s.Organization = confData.Organization
-		s.ServerId = confData.ServerId
-		s.Server = confData.Server
-		s.UserId = confData.UserId
-		s.User = confData.User
+		if confData.OrganizationId != "" {
+			s.OrganizationId = confData.OrganizationId
+		}
+		if confData.Organization != "" {
+			s.Organization = confData.Organization
+		}
+		if confData.ServerId != "" {
+			s.ServerId = confData.ServerId
+		}
+		if confData.Server != "" {
+			s.Server = confData.Server
+		}
+		if confData.UserId != "" {
+			s.UserId = confData.UserId
+		}
+		if confData.User != "" {
+			s.User = confData.User
+		}
 		s.PreConnectMsg = confData.PreConnectMsg
 		s.RemotesData = confData.RemotesData
 		s.HideOvpn = confData.HideOvpn
@@ -424,56 +414,24 @@ func (s *Sprofile) syncUpdate(data string) (updated bool, err error) {
 		s.Token = confData.Token
 		s.TokenTtl = confData.TokenTtl
 		s.SyncTime = time.Now().Unix()
-		s.SyncHosts = confData.SyncHosts
-		s.SyncHash = confData.SyncHash
-		s.ServerPublicKey = confData.ServerPublicKey
-		s.ServerBoxPublicKey = confData.ServerBoxPublicKey
-		s.ServerKemPublicKey = confData.ServerKemPublicKey
-	}
-
-	if strings.Contains(s.OvpnData, "key-direction") &&
-		!strings.Contains(data, "key-direction") {
-
-		tlsAuth += "key-direction 1\n"
-	}
-
-	sIndex = strings.Index(s.OvpnData, "<tls-auth>")
-	eIndex = strings.Index(s.OvpnData, "</tls-auth>")
-	if sIndex >= 0 && eIndex >= 0 {
-		tlsAuth += s.OvpnData[sIndex:eIndex+11] + "\n"
-	}
-
-	sIndex = strings.Index(s.OvpnData, "<tls-crypt>")
-	eIndex = strings.Index(s.OvpnData, "</tls-crypt>")
-	if sIndex >= 0 && eIndex >= 0 {
-		tlsCrypt = s.OvpnData[sIndex:eIndex+12] + "\n"
-	}
-
-	if strings.Contains(data, "<cert>") &&
-		strings.Contains(data, "</cert>") {
-
-		sIndex = strings.Index(data, "<cert>")
-		eIndex = strings.Index(data, "</cert>")
-		if sIndex >= 0 && eIndex >= 0 {
-			cert = data[sIndex:eIndex+7] + "\n"
+		if len(confData.SyncHosts) > 0 {
+			s.SyncHosts = confData.SyncHosts
+		}
+		if confData.SyncHash != "" {
+			s.SyncHash = confData.SyncHash
+		}
+		if len(confData.ServerPublicKey) > 0 {
+			s.ServerPublicKey = confData.ServerPublicKey
+		}
+		if confData.ServerBoxPublicKey != "" {
+			s.ServerBoxPublicKey = confData.ServerBoxPublicKey
+		}
+		if len(confData.ServerKemPublicKey) > 0 {
+			s.ServerKemPublicKey = confData.ServerKemPublicKey
 		}
 	}
 
-	if cert == "" {
-		sIndex = strings.Index(s.OvpnData, "<cert>")
-		eIndex = strings.Index(s.OvpnData, "</cert>")
-		if sIndex >= 0 && eIndex >= 0 {
-			cert = s.OvpnData[sIndex:eIndex+7] + "\n"
-		}
-	}
-
-	sIndex = strings.Index(s.OvpnData, "<key>")
-	eIndex = strings.Index(s.OvpnData, "</key>")
-	if sIndex >= 0 && eIndex >= 0 {
-		key = s.OvpnData[sIndex:eIndex+6] + "\n"
-	}
-
-	s.OvpnData = data + tlsAuth + tlsCrypt + cert + key
+	s.OvpnData = ovpnData
 	err = s.Commit()
 	if err != nil {
 		return
@@ -560,8 +518,13 @@ func (s *Sprofile) syncProfile(host string) (updated bool, err error) {
 		return
 	}
 
+	body, err := utils.ReadLimit(res.Body, SyncBodyLimit)
+	if err != nil {
+		return
+	}
+
 	syncData := &SyncData{}
-	err = json.NewDecoder(res.Body).Decode(&syncData)
+	err = json.Unmarshal(body, syncData)
 	if err != nil {
 		err = &errortypes.ParseError{
 			errors.Wrap(err, "profile: Failed to parse response body"),
