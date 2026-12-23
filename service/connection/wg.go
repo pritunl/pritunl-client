@@ -673,7 +673,7 @@ func (w *Wg) WatchConnection() (err error) {
 
 func (w *Wg) triggerHandshake() {
 	conn, err := net.Dial("udp4", net.JoinHostPort(
-		w.conn.Data.GatewayAddr, wgHandshakePort))
+		w.conn.Data.GatewayAddr, "9"))
 	if err != nil {
 		return
 	}
