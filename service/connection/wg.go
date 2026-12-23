@@ -586,6 +586,12 @@ func (w *Wg) WatchConnection() (err error) {
 	w.conn.Data.Timestamp = time.Now().Unix() - 3
 	w.conn.Data.UpdateEvent()
 
+	if runtime.GOOS == "darwin" {
+		w.conn.Client.TrackIface(w.conn.Data.WgTunIface)
+	} else {
+		w.conn.Client.TrackIface(w.conn.Data.Iface)
+	}
+
 	if !w.conn.Profile.DisableDns && w.conn.Data.DnsServers != nil &&
 		len(w.conn.Data.DnsServers) > 0 && runtime.GOOS == "darwin" &&
 		!config.Config.DisableWgDns {
