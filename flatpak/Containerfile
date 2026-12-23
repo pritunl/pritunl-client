@@ -1,4 +1,4 @@
-FROM docker.io/fedora:43
+FROM docker.io/fedora:44
 
 RUN dnf -y install \
         flatpak \
