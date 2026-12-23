@@ -43,6 +43,7 @@ type Ovpn struct {
 	running        int
 	connected      bool
 	tapIface       string
+	tunIface       string
 	managementPort int
 	managementPass string
 	managementLock sync.Mutex
@@ -1155,6 +1156,12 @@ func (o *Ovpn) parseLine(line string) {
 			go o.GetInterfaceAddress()
 		}
 
+		if o.tunIface == "" && strings.Contains(
+			line, "Initialization Sequence Completed") {
+
+			o.trackIface()
+		}
+
 		go func() {
 			defer func() {
 				panc := recover()
@@ -1307,7 +1314,44 @@ func (o *Ovpn) parseLine(line string) {
 			o.conn.Data.ClientAddr = clientAddr
 			o.conn.Data.UpdateEvent()
 		}
+	} else if strings.Contains(line, "device") {
+		match := ovpnIfaceReg.FindStringSubmatch(line)
+		if match != nil {
+			for _, iface := range match[1:] {
+				if iface != "" {
+					if o.conn.Client.TrackIface(iface) {
+						o.tunIface = iface
+					}
+					break
+				}
+			}
+		}
+	} else if strings.Contains(line, "Closing ") &&
+		strings.HasSuffix(line, " interface") {
+
+		o.tunIface = ""
+		o.conn.Client.UntrackIface()
 	}
+}
+
+func (o *Ovpn) trackIface() {
+	iface := ""
+	if runtime.GOOS == "windows" {
+		if o.tapIface != "null" {
+			iface = o.tapIface
+		}
+	} else {
+		iface = getAddrIface(o.conn.Data.ClientAddr)
+	}
+
+	if iface == "" || !o.conn.Client.TrackIface(iface) {
+		logrus.WithFields(o.conn.Fields(logrus.Fields{
+			"iface": iface,
+		})).Warn("connection: Failed to find tunnel interface")
+		return
+	}
+
+	o.tunIface = iface
 }
 
 func (o *Ovpn) pushOutput(output string) {
