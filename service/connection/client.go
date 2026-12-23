@@ -1171,10 +1171,10 @@ func (c *Client) EncRequest(ctx context.Context, method string,
 }
 
 func (c *Client) TrackIface(iface string) (active bool) {
-	active = metric.GlobalTracker.Track(c.conn.Id, iface)
+	active = metric.GlobalSampler.Track(c.conn.Id, iface)
 
 	if c.conn.State.IsStopFast() {
-		metric.GlobalTracker.Untrack(c.conn.Id)
+		metric.GlobalSampler.Untrack(c.conn.Id)
 		active = false
 	}
 
@@ -1182,7 +1182,7 @@ func (c *Client) TrackIface(iface string) (active bool) {
 }
 
 func (c *Client) UntrackIface() {
-	metric.GlobalTracker.Untrack(c.conn.Id)
+	metric.GlobalSampler.Untrack(c.conn.Id)
 }
 
 func (c *Client) Disconnect() {
