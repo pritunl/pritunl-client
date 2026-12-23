@@ -176,7 +176,7 @@ do {
 let authContext = LAContext()
 let accessControl = SecAccessControlCreateWithFlags(
   kCFAllocatorDefault,
-  kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+  kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
   [.privateKeyUsage],
   nil
 )!
