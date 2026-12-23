@@ -29,6 +29,7 @@ import (
 	"github.com/pritunl/pritunl-client/service/constants"
 	"github.com/pritunl/pritunl-client/service/errortypes"
 	"github.com/pritunl/pritunl-client/service/event"
+	"github.com/pritunl/pritunl-client/service/metric"
 	"github.com/pritunl/pritunl-client/service/sprofile"
 	"github.com/pritunl/pritunl-client/service/tpm"
 	"github.com/pritunl/pritunl-client/service/utils"
@@ -1169,6 +1170,21 @@ func (c *Client) EncRequest(ctx context.Context, method string,
 	return
 }
 
+func (c *Client) TrackIface(iface string) (active bool) {
+	active = metric.Track(c.conn.Id, iface)
+
+	if c.conn.State.IsStopFast() {
+		metric.Untrack(c.conn.Id)
+		active = false
+	}
+
+	return
+}
+
+func (c *Client) UntrackIface() {
+	metric.Untrack(c.conn.Id)
+}
+
 func (c *Client) Disconnect() {
 	c.disconnectLock.Lock()
 	if c.disconnected {
@@ -1201,6 +1217,8 @@ func (c *Client) Disconnect() {
 	} else {
 		time.Sleep(1 * time.Second)
 	}
+
+	c.UntrackIface()
 
 	if c.prov != nil {
 		c.prov.Disconnect()
