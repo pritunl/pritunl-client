@@ -18,6 +18,7 @@ import (
 	"github.com/pritunl/pritunl-client/service/constants"
 	"github.com/pritunl/pritunl-client/service/event"
 	"github.com/pritunl/pritunl-client/service/logger"
+	"github.com/pritunl/pritunl-client/service/metric"
 	"github.com/pritunl/pritunl-client/service/router"
 	"github.com/pritunl/pritunl-client/service/setup"
 	"github.com/pritunl/pritunl-client/service/tuntap"
@@ -131,6 +132,14 @@ func main() {
 		}
 	}
 
+	err = metric.Init()
+	if err != nil {
+		logrus.WithFields(logrus.Fields{
+			"error": err,
+		}).Error("main: Failed to load metrics")
+		err = nil
+	}
+
 	gin.SetMode(gin.ReleaseMode)
 
 	watch.StartWatch()
@@ -202,6 +211,13 @@ func main() {
 		<-sig
 	}
 
+	err = metric.Save()
+	if err != nil {
+		logrus.WithFields(logrus.Fields{
+			"error": err,
+		}).Error("main: Failed to save metrics")
+	}
+
 	evt := &event.Event{
 		Id:   utils.Uuid(),
 		Type: "shutdown",
@@ -225,6 +241,13 @@ func main() {
 
 	for _, conn := range conns {
 		conn.StopWait()
+	}
+
+	err = metric.Save()
+	if err != nil {
+		logrus.WithFields(logrus.Fields{
+			"error": err,
+		}).Error("main: Failed to save metrics")
 	}
 
 	if runtime.GOOS == "darwin" {
