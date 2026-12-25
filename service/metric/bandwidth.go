@@ -1,7 +1,6 @@
 package metric
 
 import (
-	"math/rand"
 	"time"
 )
 
@@ -10,26 +9,29 @@ func GetBandwidthChart(prflId string, start, end time.Time,
 
 	chart := NewChart(start, end, interval)
 
-	// TODO Return random data until bandwidth tracking is implemented
-	intvSec := int64(interval / time.Second)
-	sentRate := int64(100000 + rand.Int63n(200000))
-	recvRate := int64(400000 + rand.Int63n(800000))
+	GlobalSampler.sample(prflId)
 
+	if interval == time.Minute {
+		end = end.Add(-time.Minute)
+	}
+	intvMin := max(int64(interval/time.Minute), 1)
+
+	storeLock.Lock()
+	defer storeLock.Unlock()
+
+	srs := store[prflId]
 	for ts := start; !ts.After(end); ts = ts.Add(interval) {
-		sentRate += rand.Int63n(60001) - 30000
-		if sentRate < 20000 {
-			sentRate = 20000
-		}
-
-		recvRate += rand.Int63n(240001) - 120000
-		if recvRate < 80000 {
-			recvRate = 80000
+		sent := uint64(0)
+		recv := uint64(0)
+		if srs != nil {
+			minute := ts.Unix() / 60
+			sent, recv = srs.sum(minute, minute+intvMin)
 		}
 
 		timestamp := ts.UnixMilli()
 
-		chart.Add("bs", timestamp, uint64(sentRate*intvSec))
-		chart.Add("br", timestamp, uint64(recvRate*intvSec))
+		chart.Add("bs", timestamp, sent)
+		chart.Add("br", timestamp, recv)
 	}
 
 	chartData = chart.Export()
