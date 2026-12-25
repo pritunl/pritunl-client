@@ -148,6 +148,7 @@ export default class MetricChart extends React.Component<Props, State> {
 					y: {
 						min: this.labels.resource_min,
 						max: this.labels.resource_max,
+						suggestedMax: this.labels.resource_suggested_max,
 						offset: false,
 						beginAtZero: true,
 						title: {
@@ -388,6 +389,8 @@ export default class MetricChart extends React.Component<Props, State> {
 	}
 
 	update(sync: number, period: number, interval: number): void {
+		let refresh = this.period === period && this.interval === interval;
+
 		this.sync = sync;
 		this.period = period;
 		this.interval = interval;
@@ -411,7 +414,7 @@ export default class MetricChart extends React.Component<Props, State> {
 
 				this.data = data.data;
 				if (this.chart) {
-					this.updateChart();
+					this.updateChart(refresh);
 				} else {
 					this.chart = new ChartJs.Chart(
 						this.chartRef.current,
@@ -434,7 +437,7 @@ export default class MetricChart extends React.Component<Props, State> {
 		});
 	}
 
-	updateChart(): void {
+	updateChart(refresh?: boolean): void {
 		try {
 			this.labels = ChartTypes.getChartLabels(this.props.resource, this.data);
 			let data = ChartTypes.getChartData(this.props.resource, this.data);
@@ -465,7 +468,7 @@ export default class MetricChart extends React.Component<Props, State> {
 				}
 			}
 
-			this.chart.update();
+			this.chart.update(refresh ? 'none' : undefined);
 		} catch(error) {
 			console.error(error);
 		}
