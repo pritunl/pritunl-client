@@ -10,9 +10,13 @@ import (
 	"github.com/pritunl/pritunl-client/service/errortypes"
 )
 
-func readStat(iface, name string) (val uint64, err error) {
+type iface struct {
+	name string
+}
+
+func (i *iface) readStat(name string) (val uint64, err error) {
 	data, err := os.ReadFile(filepath.Join(
-		"/sys/class/net", iface, "statistics", name))
+		"/sys/class/net", i.name, "statistics", name))
 	if err != nil {
 		err = &errortypes.ReadError{
 			errors.Wrap(err, "metric: Failed to read interface statistics"),
@@ -31,13 +35,13 @@ func readStat(iface, name string) (val uint64, err error) {
 	return
 }
 
-func (t *tracker) read() (recv, sent uint64, err error) {
-	recv, err = readStat(t.iface, "rx_bytes")
+func (i *iface) read() (recv, sent uint64, err error) {
+	recv, err = i.readStat("rx_bytes")
 	if err != nil {
 		return
 	}
 
-	sent, err = readStat(t.iface, "tx_bytes")
+	sent, err = i.readStat("tx_bytes")
 	if err != nil {
 		return
 	}
