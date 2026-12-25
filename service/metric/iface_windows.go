@@ -41,18 +41,23 @@ func getIfEntry(index int) (row *windows.MibIfRow2, err error) {
 	return
 }
 
-func (t *tracker) read() (recv, sent uint64, err error) {
+type iface struct {
+	name  string
+	index int
+}
+
+func (i *iface) read() (recv, sent uint64, err error) {
 	var row *windows.MibIfRow2
 
-	if t.index != 0 {
-		row, err = getIfEntry(t.index)
-		if err != nil || windows.UTF16ToString(row.Alias[:]) != t.iface {
-			t.index = 0
+	if i.index != 0 {
+		row, err = getIfEntry(i.index)
+		if err != nil || windows.UTF16ToString(row.Alias[:]) != i.name {
+			i.index = 0
 		}
 	}
 
-	if t.index == 0 {
-		iface, e := net.InterfaceByName(t.iface)
+	if i.index == 0 {
+		netIface, e := net.InterfaceByName(i.name)
 		if e != nil {
 			err = &errortypes.ReadError{
 				errors.Wrap(e, "metric: Failed to find interface"),
@@ -60,11 +65,11 @@ func (t *tracker) read() (recv, sent uint64, err error) {
 			return
 		}
 
-		row, err = getIfEntry(iface.Index)
+		row, err = getIfEntry(netIface.Index)
 		if err != nil {
 			return
 		}
-		t.index = iface.Index
+		i.index = netIface.Index
 	}
 
 	recv = row.InOctets
