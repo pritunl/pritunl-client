@@ -32,6 +32,7 @@ const css = {
 
 export default class MetricCharts extends React.Component<Props, State> {
 	chartBoxRef: React.RefObject<HTMLDivElement>;
+	timeout: NodeJS.Timeout;
 
 	constructor(props: any, context: any) {
 		super(props, context);
@@ -43,6 +44,52 @@ export default class MetricCharts extends React.Component<Props, State> {
 		};
 
 		this.chartBoxRef = React.createRef();
+	}
+
+	componentDidMount(): void {
+		this.schedule();
+		document.addEventListener('visibilitychange', this.onVisibility);
+	}
+
+	componentDidUpdate(prevProps: Props): void {
+		if (prevProps.disabled !== this.props.disabled) {
+			this.schedule();
+		}
+	}
+
+	componentWillUnmount(): void {
+		clearTimeout(this.timeout);
+		document.removeEventListener('visibilitychange', this.onVisibility);
+	}
+
+	schedule(): void {
+		clearTimeout(this.timeout);
+
+		if (this.props.disabled || document.hidden) {
+			return;
+		}
+
+		let delay = 60000 - (Date.now() % 60000) + 2000;
+
+		this.timeout = setTimeout((): void => {
+			this.schedule();
+			this.refresh();
+		}, delay);
+	}
+
+	refresh(): void {
+		this.setState({
+			...this.state,
+			sync: this.state.sync + 1,
+		});
+	}
+
+	onVisibility = (): void => {
+		this.schedule();
+
+		if (!this.props.disabled && !document.hidden) {
+			this.refresh();
+		}
 	}
 
 	getDefaultInterval(period: number): number {
@@ -109,7 +156,7 @@ export default class MetricCharts extends React.Component<Props, State> {
 		return <div ref={this.chartBoxRef}>
 			<div className="layout horizontal wrap center-justified">
 				<div className="bp5-button-group" style={css.buttons}>
-					{this.periodButton('1 Hours', 60)}
+					{this.periodButton('1 Hour', 60)}
 					{this.periodButton('12 Hours', 720)}
 					{this.periodButton('24 Hours', 1440)}
 					{this.periodButton('3 Days', 4320)}
