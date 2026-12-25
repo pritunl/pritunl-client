@@ -32,13 +32,18 @@ func chartGet(c *gin.Context) {
 	}
 
 	period, _ := strconv.ParseInt(c.Query("period"), 10, 0)
-	if period == 0 {
+	if period < 1 {
 		period = 1440
+	} else if period > metric.PeriodLimit {
+		period = metric.PeriodLimit
 	}
 
 	interval, _ := strconv.ParseInt(c.Query("interval"), 10, 0)
-	if interval == 0 {
+	if interval < 1 {
 		interval = 30
+	}
+	if interval > period {
+		interval = period
 	}
 
 	endTime := time.Now().UTC()
