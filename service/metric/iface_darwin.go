@@ -10,8 +10,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func (t *tracker) read() (recv, sent uint64, err error) {
-	iface, err := net.InterfaceByName(t.iface)
+type iface struct {
+	name string
+}
+
+func (i *iface) read() (recv, sent uint64, err error) {
+	netIface, err := net.InterfaceByName(i.name)
 	if err != nil {
 		err = &errortypes.ReadError{
 			errors.Wrap(err, "metric: Failed to find interface"),
@@ -19,7 +23,7 @@ func (t *tracker) read() (recv, sent uint64, err error) {
 		return
 	}
 
-	data, err := syscall.RouteRIB(syscall.NET_RT_IFLIST2, iface.Index)
+	data, err := syscall.RouteRIB(syscall.NET_RT_IFLIST2, netIface.Index)
 	if err != nil {
 		err = &errortypes.ReadError{
 			errors.Wrap(err, "metric: Failed to read interface statistics"),
@@ -35,7 +39,7 @@ func (t *tracker) read() (recv, sent uint64, err error) {
 	}
 
 	msg := (*unix.IfMsghdr2)(unsafe.Pointer(&data[0]))
-	if msg.Type != unix.RTM_IFINFO2 || int(msg.Index) != iface.Index {
+	if msg.Type != unix.RTM_IFINFO2 || int(msg.Index) != netIface.Index {
 		err = &errortypes.ParseError{
 			errors.New("metric: Invalid interface statistics message"),
 		}
