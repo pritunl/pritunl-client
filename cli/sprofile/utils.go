@@ -17,6 +17,11 @@ import (
 	"github.com/pritunl/tools/logger"
 )
 
+const (
+	authTimeout  = 30 * time.Second
+	authInterval = 500 * time.Millisecond
+)
+
 // profileRequest is the request body for system profile connections and
 // disconnect and remove requests.
 type profileRequest struct {
@@ -155,6 +160,14 @@ func GetAll() (sprfls Sprofiles, err error) {
 			continue
 		}
 
+		sprfl.AuthError = prfl.AuthError
+
+		// The service also returns profiles without a connection when the
+		// last connection failed to authenticate
+		if prfl.Status == "" {
+			continue
+		}
+
 		sprfl.Profile = prfl
 		if !sprfl.System {
 			sprfl.State = sprfl.IsConnected()
@@ -269,14 +282,30 @@ func PasswordPrompt(sprfl *Sprofile) (pass string, err error) {
 	return
 }
 
+// removeSecondFactors removes the authentication types that are not
+// required with a valid token.
+func removeSecondFactors(types set.Set) {
+	types.Remove("pin")
+	types.Remove("duo")
+	types.Remove("onelogin")
+	types.Remove("okta")
+	types.Remove("yubikey")
+	types.Remove("otp")
+}
+
 // PasswordPrompts returns the authentication prompts of a system
-// profile from the password mode.
-func PasswordPrompts(sprfl *Sprofile) (prompts []Prompt) {
+// profile from the password mode, a valid token removes the second
+// factor prompts.
+func PasswordPrompts(sprfl *Sprofile, tokenValid bool) (prompts []Prompt) {
 	passModes := set.NewSet()
 
 	passModesStr := strings.Split(sprfl.PasswordMode, "_")
 	for _, passMode := range passModesStr {
 		passModes.Add(passMode)
+	}
+
+	if tokenValid {
+		removeSecondFactors(passModes)
 	}
 
 	if passModes.Contains("pin") {
@@ -333,12 +362,7 @@ func userPrompts(authTypes []string, tokenValid bool) (prompts []Prompt) {
 	}
 
 	if tokenValid {
-		types.Remove("pin")
-		types.Remove("duo")
-		types.Remove("onelogin")
-		types.Remove("okta")
-		types.Remove("yubikey")
-		types.Remove("otp")
+		removeSecondFactors(types)
 	}
 
 	if types.Contains("username") {
@@ -390,17 +414,15 @@ func (p *Prompts) Empty() bool {
 }
 
 // PreConnect prepares the profile for connecting and returns the
-// authentication prompts. User profiles are synced from the server and
-// the service token is updated first, matching the desktop client.
+// authentication prompts. User profiles are synced from the server first,
+// system profiles are synced by the service. The service token is updated
+// for both, matching the desktop client.
 func (s *Sprofile) PreConnect() (prompts *Prompts, err error) {
 	prompts = &Prompts{}
 
-	if s.System {
-		prompts.Fields = PasswordPrompts(s)
-		return
+	if !s.System {
+		prompts.SyncErr = s.Sync()
 	}
-
-	prompts.SyncErr = s.Sync()
 
 	if s.Token {
 		valid, e := s.tokenUpdate()
@@ -420,6 +442,11 @@ func (s *Sprofile) PreConnect() (prompts *Prompts, err error) {
 				"error":      e,
 			}).Error("sprofile: Failed to clear token")
 		}
+	}
+
+	if s.System {
+		prompts.Fields = PasswordPrompts(s, prompts.TokenValid)
+		return
 	}
 
 	data, err := s.ReadData()
@@ -453,8 +480,53 @@ func (s *Sprofile) tokenDelete() (err error) {
 	return serviceCall("DELETE", "/token/"+s.Id, nil)
 }
 
+// waitAuth waits for the server to accept or reject the authentication of
+// a started profile and returns an error when it is rejected. A connection
+// without a result before the timeout is left to continue in the
+// background.
+func (s *Sprofile) waitAuth(password string) (err error) {
+	inactive := false
+
+	for start := time.Now(); time.Since(start) < authTimeout; {
+		sprfl, e := Match(s.Id)
+		if e != nil {
+			return
+		}
+
+		if sprfl.AuthError {
+			msg := "sprofile: Authentication failed, " +
+				"check the password or passcode"
+			if password == "" {
+				msg = "sprofile: Authentication required, " +
+					"use --password-read to authenticate"
+			}
+
+			err = errortypes.AuthenticationError{
+				errors.New(msg),
+			}
+			return
+		}
+
+		if sprfl.Profile != nil && sprfl.Profile.Status == "connected" {
+			return
+		}
+
+		// The profile is briefly inactive before the connection starts and
+		// before an authentication error is set
+		if !sprfl.State && inactive {
+			return
+		}
+		inactive = !sprfl.State
+
+		time.Sleep(authInterval)
+	}
+
+	return
+}
+
 // Start connects a profile from the command line, the prompts are read
-// from the terminal when passwordPrompt is set.
+// from the terminal when passwordPrompt is set. Profiles that require
+// authentication return an error when it is rejected by the server.
 func Start(sprflId, mode, username, password string,
 	passwordPrompt bool) (err error) {
 
@@ -512,6 +584,11 @@ func Start(sprflId, mode, username, password string,
 			}
 
 			time.Sleep(100 * time.Millisecond)
+		}
+	} else if !prompts.Empty() {
+		err = sprfl.waitAuth(password)
+		if err != nil {
+			return
 		}
 	}
 
