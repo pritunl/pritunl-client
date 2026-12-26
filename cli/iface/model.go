@@ -269,18 +269,13 @@ func (m *Model) Connect(mode string) tea.Cmd {
 	}
 	mode = sprfl.ResolveMode(mode)
 
-	// System profile prompts come from the profile, user profiles are
-	// synced and the token checked in the background first
+	// The token is checked in the background first, user profiles are also
+	// synced
 	if sprfl.System {
-		prompts, err := sprfl.PreConnect()
-		if err != nil {
-			m.openError("Connect", err)
-			return nil
-		}
-		return m.openConnect(sprfl, mode, prompts)
+		m.setStatus("Connecting "+sprfl.FormatedName(), false)
+	} else {
+		m.setStatus("Syncing "+sprfl.FormatedName(), false)
 	}
-
-	m.setStatus("Syncing "+sprfl.FormatedName(), false)
 
 	return preConnectCmd(sprfl, mode)
 }
