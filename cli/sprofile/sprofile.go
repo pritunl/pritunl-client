@@ -67,6 +67,10 @@ type Sprofile struct {
 	// Profile is the connection state from the service when the profile
 	// has a connection.
 	Profile *profile.Profile `json:"-"`
+
+	// AuthError is set when the server rejected the authentication of the
+	// last connection, it is cleared when the profile is started again.
+	AuthError bool `json:"-"`
 }
 
 type RemoteData struct {
