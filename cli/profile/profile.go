@@ -22,6 +22,7 @@ type Profile struct {
 	Routes          []*Route `json:"routes"`
 	Routes6         []*Route `json:"routes6"`
 	Reconnect       bool     `json:"reconnect"`
+	AuthError       bool     `json:"auth_error"`
 	AuthReconnect   bool     `json:"auth_reconnect"`
 	Status          string   `json:"status"`
 	Timestamp       int64    `json:"timestamp"`
