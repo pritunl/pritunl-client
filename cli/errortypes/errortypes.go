@@ -31,3 +31,7 @@ type ExecError struct {
 type RequestError struct {
 	errors.DropboxError
 }
+
+type AuthenticationError struct {
+	errors.DropboxError
+}
