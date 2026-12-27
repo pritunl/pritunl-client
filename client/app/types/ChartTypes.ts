@@ -27,6 +27,7 @@ export interface Labels {
 	resource_fixed: number;
 	resource_min: number;
 	resource_max?: number;
+	resource_suggested_max?: number;
 	hide_zero?: boolean;
 	datasets: Datasets;
 }
@@ -62,6 +63,7 @@ export function getChartLabels(resource: string, data: any): Labels {
 				resource_suffix: '',
 				resource_fixed: 2,
 				resource_min: 0,
+				resource_suggested_max: 1024,
 				hide_zero: true,
 				datasets: bandwidthDatasets,
 			};
