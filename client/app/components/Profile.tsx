@@ -198,7 +198,8 @@ export default class Profile extends React.Component<Props, State> {
 			statusLabel = "Status"
 			statusVal = profile.formattedStatus()
 		}
-		let open = this.state.open || !!profile.registration_key
+		let open = this.state.open || !!profile.registration_key ||
+			!!profile.auth_reconnect
 
 		let fieldsLeft: PageInfos.Field[] = [
 			{
@@ -340,8 +341,8 @@ export default class Profile extends React.Component<Props, State> {
 					className="bp5-toast bp5-intent-primary bp5-overlay-content"
 				>
 					<span className="bp5-toast-message">
-						<span style={css.toastHeader}>Connection Lost</span><br/>
-						Authentication required to reconnect
+						<span style={css.toastHeader}>Authentication Required</span><br/>
+						Connect profile to authenticate
 					</span>
 				</div>
 				<div
