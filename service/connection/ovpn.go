@@ -1196,7 +1196,9 @@ func (o *Ovpn) parseLine(line string) {
 
 			sprofile.Deactivate(o.conn.Profile.Id)
 			sprofile.SetAuthErrorCount(o.conn.Profile.Id, 0)
+			o.conn.SetAuthError()
 		} else {
+			o.conn.SetAuthError()
 			time.Sleep(3 * time.Second)
 		}
 
