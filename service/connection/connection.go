@@ -3,6 +3,7 @@ package connection
 import (
 	"runtime"
 	"runtime/debug"
+	"strings"
 
 	"github.com/dropbox/godropbox/errors"
 	"github.com/pritunl/pritunl-client/service/config"
@@ -215,6 +216,20 @@ func (c *Connection) StopBackground() {
 		c.Client.Disconnect()
 		c.State.CloseWait()
 	}()
+}
+
+func (c *Connection) SetAuthError() {
+	reconnect := strings.Contains(c.Profile.Data, "auth-user-pass") &&
+		(c.Profile.Password == "" || !c.State.IsInteractive())
+
+	GlobalStore.SetAuthError(c.Id, reconnect)
+
+	if reconnect {
+		evt := &event.Event{
+			Type: "wakeup",
+		}
+		evt.Init()
+	}
 }
 
 func (c *Connection) Ready() bool {
