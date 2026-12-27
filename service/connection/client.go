@@ -414,6 +414,8 @@ func (c *Client) connectPreAuth() (err error) {
 				sprofile.SetAuthErrorCount(c.conn.Profile.Id, 0)
 			}
 
+			c.conn.SetAuthError()
+
 			time.Sleep(3 * time.Second)
 		}
 
