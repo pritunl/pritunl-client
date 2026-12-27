@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Pritunl Client
 Comment=Pritunl openvpn client
-Exec=/usr/lib/pritunl_client_electron/Pritunl
+Exec=/usr/lib/pritunl-client-electron/Pritunl
 Terminal=false
 Type=Application
 StartupNotify=false
