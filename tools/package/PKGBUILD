@@ -128,10 +128,10 @@ package:pacman() {
 
     mkdir -p ${pkgdir}/usr/bin
     mkdir -p ${pkgdir}/usr/lib
-    mv build/linux/Pritunl-linux-x64 ${pkgdir}/usr/lib/pritunl_client_electron
-    chmod 755 ${pkgdir}/usr/lib/pritunl_client_electron
-    chmod 4755 ${pkgdir}/usr/lib/pritunl_client_electron/chrome-sandbox
-    ln -s /usr/lib/pritunl_client_electron/Pritunl ${pkgdir}/usr/bin/pritunl-client-electron
+    mv build/linux/Pritunl-linux-x64 ${pkgdir}/usr/lib/pritunl-client-electron
+    chmod 755 ${pkgdir}/usr/lib/pritunl-client-electron
+    chmod 4755 ${pkgdir}/usr/lib/pritunl-client-electron/chrome-sandbox
+    ln -s /usr/lib/pritunl-client-electron/Pritunl ${pkgdir}/usr/bin/pritunl-client-electron
 
     cp /go/bin/service ${pkgdir}/usr/bin/pritunl-client-service
     cp /go/bin/cli ${pkgdir}/usr/bin/pritunl-client
@@ -156,10 +156,10 @@ package:yum() {
 
     mkdir -p ${pkgdir}/usr/bin
     mkdir -p ${pkgdir}/usr/lib
-    mv build/linux/Pritunl-linux-x64 ${pkgdir}/usr/lib/pritunl_client_electron
-    chmod 755 ${pkgdir}/usr/lib/pritunl_client_electron
-    chmod 4755 ${pkgdir}/usr/lib/pritunl_client_electron/chrome-sandbox
-    ln -s /usr/lib/pritunl_client_electron/Pritunl ${pkgdir}/usr/bin/pritunl-client-electron
+    mv build/linux/Pritunl-linux-x64 ${pkgdir}/usr/lib/pritunl-client-electron
+    chmod 755 ${pkgdir}/usr/lib/pritunl-client-electron
+    chmod 4755 ${pkgdir}/usr/lib/pritunl-client-electron/chrome-sandbox
+    ln -s /usr/lib/pritunl-client-electron/Pritunl ${pkgdir}/usr/bin/pritunl-client-electron
 
     cp /go/bin/service ${pkgdir}/usr/bin/pritunl-client-service
     cp /go/bin/cli ${pkgdir}/usr/bin/pritunl-client
@@ -175,7 +175,7 @@ package:yum() {
 }
 
 postinst() {
-    chmod 755 /usr/lib/pritunl_client_electron || true
+    chmod 755 /usr/lib/pritunl-client-electron || true
     systemctl daemon-reload &> /dev/null || true
     systemctl restart pritunl-client &> /dev/null || true
     systemctl enable pritunl-client &> /dev/null || true
