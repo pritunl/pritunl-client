@@ -7747,7 +7747,340 @@ async function checkUpgrade() {
     await restart();
 }
 
+;// ./app/utils/SyncUtils.js
+const bodyLimit = 8388608;
+const confLimit = 4194304;
+const nameLimit = 256;
+const textLimit = 16384;
+const idLimit = 256;
+const keyLimit = 32768;
+const blockNames = ["ca", "tls-auth", "tls-crypt", "cert", "key"];
+const blockReg = /^[ \t]*<([a-zA-Z-]+)>([ \t]|$)/;
+const hostReg = new RegExp("^https://" +
+    "([a-zA-Z0-9._-]{1,253}|\\[[a-fA-F0-9:.]{2,45}\\])(:[0-9]{1,5})?$");
+const pemHeadReg = /^-----BEGIN ([A-Z0-9 ]+)-----$/;
+const pemFootReg = /^-----END ([A-Z0-9 ]+)-----$/;
+const base64Reg = /^[a-zA-Z0-9+\/]+={0,2}$/;
+const boxKeyReg = /^[a-zA-Z0-9+\/]{43}=$/;
+const kemKeyReg = /^[a-zA-Z0-9+\/]{2091}=$/;
+function filterChars(str, limit, reg) {
+    if (str.length > limit) {
+        str = str.substring(0, limit);
+    }
+    return str.replace(reg, "");
+}
+function filterText(str, limit) {
+    if (str.length > limit) {
+        str = str.substring(0, limit);
+    }
+    return str.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufffd]/g, "");
+}
+function filterPem(str) {
+    return filterChars(str, keyLimit, /[^a-zA-Z0-9+\/=\- ]/g);
+}
+function filterBase64(str) {
+    return filterChars(str, keyLimit, /[^a-zA-Z0-9+\/=\-_]/g);
+}
+function filterId(str) {
+    return filterChars(str, idLimit, /[^a-zA-Z0-9:\-_]/g);
+}
+function filterHost(str) {
+    return filterChars(str, nameLimit, /[^a-zA-Z0-9\-.:_]/g);
+}
+function filterToken(str) {
+    return filterChars(str, nameLimit, /[^a-zA-Z0-9\-=_@.:\/#*+?^~]/g);
+}
+function filterName(str) {
+    return filterText(str, nameLimit).replace(/[\n\t]/g, " ").replace(/^ +| +$/g, "");
+}
+function parseConf(data) {
+    if (data.length > confLimit) {
+        throw new Error("Sync configuration exceeds size limit");
+    }
+    let conf = {
+        header: "",
+        lines: [],
+        blocks: {},
+    };
+    let block = "";
+    let headerFound = false;
+    let headerOpen = false;
+    for (let line of filterText(data, confLimit).split("\n")) {
+        if (block) {
+            if (line.replace(/^[ \t]+/, "").startsWith("</" + block + ">")) {
+                block = "";
+                continue;
+            }
+            conf.blocks[block].push(filterPem(line));
+            continue;
+        }
+        if (!headerFound && line === "#{") {
+            headerFound = true;
+            headerOpen = true;
+        }
+        if (headerOpen) {
+            if (line.startsWith("#")) {
+                if (line === "#}") {
+                    headerOpen = false;
+                }
+                conf.header += line.substring(1);
+                continue;
+            }
+            headerOpen = false;
+        }
+        let match = blockReg.exec(line);
+        if (match && blockNames.indexOf(match[1].toLowerCase()) !== -1) {
+            block = match[1].toLowerCase();
+            if (!conf.blocks[block]) {
+                conf.blocks[block] = [];
+            }
+            continue;
+        }
+        if (/[<>]/.test(line) || !line.replace(/[ \t]/g, "")) {
+            continue;
+        }
+        conf.lines.push(line);
+    }
+    return conf;
+}
+function blockData(conf, name) {
+    let lines = conf.blocks[name] || [];
+    let empty = true;
+    for (let line of lines) {
+        if (line.replace(/ /g, "")) {
+            empty = false;
+            break;
+        }
+    }
+    if (empty) {
+        return "";
+    }
+    return "<" + name + ">\n" + lines.join("\n") + "\n</" + name + ">\n";
+}
+function mergeConf(curConf, newConf) {
+    let uvId = "";
+    let uvName = "";
+    let keyDirection = false;
+    for (let line of curConf.lines) {
+        if (line.startsWith("setenv UV_ID ")) {
+            uvId = line;
+        }
+        else if (line.startsWith("setenv UV_NAME ")) {
+            uvName = line;
+        }
+        else if (line.startsWith("key-direction")) {
+            keyDirection = true;
+        }
+    }
+    let output = "";
+    let hasRemote = false;
+    for (let line of newConf.lines) {
+        if (line.startsWith("setenv UV_ID ")) {
+            line = uvId;
+        }
+        else if (line.startsWith("setenv UV_NAME ")) {
+            line = uvName;
+        }
+        else if (line.startsWith("remote ")) {
+            hasRemote = true;
+        }
+        else if (line.startsWith("key-direction")) {
+            keyDirection = false;
+        }
+        if (!line) {
+            continue;
+        }
+        output += line + "\n";
+    }
+    let ca = blockData(newConf, "ca");
+    if (!hasRemote || !ca) {
+        throw new Error("Sync configuration missing remote or ca");
+    }
+    let cert = blockData(newConf, "cert");
+    if (!cert) {
+        cert = blockData(curConf, "cert");
+    }
+    if (keyDirection) {
+        output += "key-direction 1\n";
+    }
+    output += ca;
+    output += blockData(curConf, "tls-auth");
+    output += blockData(curConf, "tls-crypt");
+    output += cert;
+    output += blockData(curConf, "key");
+    return output;
+}
+function fieldStr(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return "";
+    }
+    if (typeof val !== "string") {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function fieldBool(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return false;
+    }
+    if (typeof val !== "boolean") {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function fieldInt(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return 0;
+    }
+    if (typeof val !== "number" || !Number.isSafeInteger(val)) {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function fieldStrs(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return [];
+    }
+    if (!Array.isArray(val)) {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    let strs = [];
+    for (let item of val) {
+        if (item === undefined || item === null) {
+            strs.push("");
+        }
+        else if (typeof item !== "string") {
+            throw new Error("Sync configuration invalid " + key);
+        }
+        else {
+            strs.push(item);
+        }
+    }
+    return strs;
+}
+function fieldObj(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return null;
+    }
+    if (typeof val !== "object" || Array.isArray(val)) {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function filterConf(data) {
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+        throw new Error("Sync configuration header invalid");
+    }
+    let remotesData;
+    let remotes = fieldObj(data, "remotes_data");
+    if (remotes) {
+        remotesData = {};
+        for (let host of Object.keys(remotes)) {
+            let remote = fieldObj(remotes, host);
+            let priority = 0;
+            if (remote) {
+                priority = fieldInt(remote, "priority");
+            }
+            if (!host || host === "__proto__" || filterHost(host) !== host) {
+                continue;
+            }
+            remotesData[host] = {
+                priority: priority,
+            };
+        }
+    }
+    let syncHosts = [];
+    for (let syncHost of fieldStrs(data, "sync_hosts")) {
+        if (hostReg.test(syncHost)) {
+            syncHosts.push(syncHost);
+        }
+    }
+    let publicKey = [];
+    for (let line of fieldStrs(data, "server_public_key")) {
+        line = filterPem(line);
+        if (line) {
+            publicKey.push(line);
+        }
+    }
+    if (publicKey.length) {
+        let head = pemHeadReg.exec(publicKey[0].replace(/ +$/, ""));
+        let foot = pemFootReg.exec(publicKey[publicKey.length - 1].replace(/ +$/, ""));
+        let body = publicKey.slice(1, -1).join("").replace(/ /g, "");
+        if (!head || !foot || head[1] !== foot[1] ||
+            body.length % 4 !== 0 || !base64Reg.test(body)) {
+            throw new Error("Sync configuration invalid server_public_key");
+        }
+    }
+    let boxPublicKey = filterBase64(fieldStr(data, "server_box_public_key"));
+    if (boxPublicKey && !boxKeyReg.test(boxPublicKey)) {
+        throw new Error("Sync configuration invalid server_box_public_key");
+    }
+    let kemPublicKey = [];
+    for (let line of fieldStrs(data, "server_kem_public_key")) {
+        line = filterBase64(line);
+        if (line) {
+            kemPublicKey.push(line);
+        }
+    }
+    if (kemPublicKey.length && !kemKeyReg.test(kemPublicKey.join(""))) {
+        throw new Error("Sync configuration invalid server_kem_public_key");
+    }
+    return {
+        name: filterName(fieldStr(data, "name")),
+        wg: fieldBool(data, "wg"),
+        organization_id: filterId(fieldStr(data, "organization_id")),
+        organization: filterName(fieldStr(data, "organization")),
+        server_id: filterId(fieldStr(data, "server_id")),
+        server: filterName(fieldStr(data, "server")),
+        user_id: filterId(fieldStr(data, "user_id")),
+        user: filterName(fieldStr(data, "user")),
+        pre_connect_msg: filterText(fieldStr(data, "pre_connect_msg"), textLimit),
+        remotes_data: remotesData,
+        hide_ovpn: fieldBool(data, "hide_ovpn"),
+        dynamic_firewall: fieldBool(data, "dynamic_firewall"),
+        geo_sort: filterToken(fieldStr(data, "geo_sort")),
+        force_connect: fieldBool(data, "force_connect"),
+        device_auth: fieldBool(data, "device_auth"),
+        sso_auth: fieldBool(data, "sso_auth"),
+        password_mode: filterId(fieldStr(data, "password_mode")),
+        token: fieldBool(data, "token"),
+        token_ttl: fieldInt(data, "token_ttl"),
+        disable_reconnect: fieldBool(data, "disable_reconnect"),
+        restrict_client: fieldBool(data, "restrict_client"),
+        sync_hosts: syncHosts.length ? syncHosts : undefined,
+        sync_hash: filterId(fieldStr(data, "sync_hash")) || undefined,
+        server_public_key: publicKey.length ? publicKey : undefined,
+        server_box_public_key: boxPublicKey || undefined,
+        server_kem_public_key: kemPublicKey.length ? kemPublicKey : undefined,
+    };
+}
+function merge(curData, data) {
+    let curConf = parseConf(curData);
+    let newConf = parseConf(data);
+    let conf = null;
+    if (newConf.header) {
+        let header;
+        try {
+            header = JSON.parse(newConf.header);
+        }
+        catch (err) {
+            throw new Error("Sync configuration header invalid");
+        }
+        conf = filterConf(header);
+    }
+    return {
+        conf: conf,
+        data: mergeConf(curConf, newConf),
+    };
+}
+
 ;// ./main/ProfileSync.js
+
 
 
 
@@ -7831,11 +8164,14 @@ function New(self) {
         this.token_ttl = data.token_ttl;
         this.disable_reconnect = data.disable_reconnect;
         this.restrict_client = data.restrict_client;
-        this.sync_hosts = data.sync_hosts;
-        this.sync_hash = data.sync_hash;
-        this.server_public_key = data.server_public_key;
-        this.server_box_public_key = data.server_box_public_key;
-        this.server_kem_public_key = data.server_kem_public_key;
+        this.sync_hosts = data.sync_hosts || this.sync_hosts;
+        this.sync_hash = data.sync_hash || this.sync_hash;
+        this.server_public_key = data.server_public_key ||
+            this.server_public_key;
+        this.server_box_public_key = data.server_box_public_key ||
+            this.server_box_public_key;
+        this.server_kem_public_key = data.server_kem_public_key ||
+            this.server_kem_public_key;
     };
     self.encryptKey = async function (data) {
         let encryptionAvailable = encryptAvailable();
@@ -7956,108 +8292,17 @@ function New(self) {
         await fileWriteAtomic(this.dataPath(), newData);
     };
     self._importSync = async function (data) {
-        let sIndex;
-        let eIndex;
-        let tlsAuth = "";
-        let cert = "";
-        let key = "";
-        let jsonData = "";
-        let jsonFound = null;
-        let origData = await this.readData();
-        let dataLines = origData.split("\n");
-        let line;
-        let uvId;
-        let uvName;
-        for (let i = 0; i < dataLines.length; i++) {
-            line = dataLines[i];
-            if (line.startsWith("setenv UV_ID ")) {
-                uvId = line;
-            }
-            else if (line.startsWith("setenv UV_NAME ")) {
-                uvName = line;
-            }
+        let curData = await this.readData();
+        if (!curData) {
+            throw new ReadError(null, "ProfileSync: Failed to read profile data for sync", { profile_id: this.id });
         }
-        dataLines = data.split("\n");
-        data = "";
-        for (let i = 0; i < dataLines.length; i++) {
-            line = dataLines[i];
-            if (jsonFound === null && line === "#{") {
-                jsonFound = true;
-            }
-            if (jsonFound === true && line.startsWith("#")) {
-                if (line === "#}") {
-                    jsonFound = false;
-                }
-                jsonData += line.replace("#", "");
-            }
-            else {
-                if (line.startsWith("setenv UV_ID ")) {
-                    line = uvId;
-                }
-                else if (line.startsWith("setenv UV_NAME ")) {
-                    line = uvName;
-                }
-                data += line + "\n";
-            }
-        }
-        let confData;
-        try {
-            confData = JSON.parse(jsonData);
-        }
-        catch (err) {
-        }
-        if (confData) {
+        let syncData = merge(curData, data);
+        if (syncData.conf) {
             this.sync_time = Math.round(Date.now() / 1000);
-            this.upsertConf(confData);
+            this.upsertConf(syncData.conf);
             await this.writeConf();
         }
-        let curData = "";
-        try {
-            curData = await this.readData();
-        }
-        catch (err) {
-            error(err);
-            return;
-        }
-        if (curData.indexOf("key-direction") >= 0 && data.indexOf("key-direction") < 0) {
-            tlsAuth += "key-direction 1\n";
-        }
-        sIndex = curData.indexOf("<tls-auth>");
-        eIndex = curData.indexOf("</tls-auth>");
-        if (sIndex >= 0 && eIndex >= 0) {
-            tlsAuth += curData.substring(sIndex, eIndex + 11) + "\n";
-        }
-        sIndex = curData.indexOf("<tls-crypt>");
-        eIndex = curData.indexOf("</tls-crypt>");
-        if (sIndex >= 0 && eIndex >= 0) {
-            tlsAuth += curData.substring(sIndex, eIndex + 12) + "\n";
-        }
-        if (data.includes("<cert>") && data.includes("</cert>")) {
-            sIndex = data.indexOf("<cert>");
-            eIndex = data.indexOf("</cert>");
-            if (sIndex >= 0 && eIndex >= 0) {
-                cert = data.substring(sIndex, eIndex + 7) + "\n";
-            }
-        }
-        if (!cert) {
-            sIndex = curData.indexOf("<cert>");
-            eIndex = curData.indexOf("</cert>");
-            if (sIndex >= 0 && eIndex >= 0) {
-                cert = curData.substring(sIndex, eIndex + 7) + "\n";
-            }
-        }
-        sIndex = curData.indexOf("<key>");
-        eIndex = curData.indexOf("</key>");
-        if (sIndex >= 0 && eIndex >= 0) {
-            key = curData.substring(sIndex, eIndex + 6) + "\n";
-        }
-        try {
-            await this.writeData(data + tlsAuth + cert + key);
-        }
-        catch (err) {
-            error(err);
-            return;
-        }
+        await this.writeData(syncData.data);
     };
     self._sync = function (bodyStr) {
         return new Promise((resolve, reject) => {

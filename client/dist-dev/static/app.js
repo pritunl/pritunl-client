@@ -3812,6 +3812,10 @@ class Request {
         this.ttl = timeout * 1000;
         return this;
     }
+    limit(size) {
+        this.maxSize = size;
+        return this;
+    }
     get(path) {
         this.method = "GET";
         this.path = path;
@@ -3893,8 +3897,17 @@ class Request {
                 options.timeout = this.ttl || (DefaultTimeout * 1000);
                 let callback = (nodeResp) => {
                     let resp = new Response(nodeResp);
+                    let size = 0;
                     nodeResp.on("data", (data) => {
                         if (data) {
+                            size += data.length;
+                            if (this.maxSize && size > this.maxSize) {
+                                let err = this.parseError(null, "Request: Response size limit exceeded");
+                                req.destroy(err);
+                                _Logger__WEBPACK_IMPORTED_MODULE_2__.error(err);
+                                reject(err);
+                                return;
+                            }
                             resp.data += data.toString();
                         }
                     });
@@ -6776,6 +6789,626 @@ class Main extends react__WEBPACK_IMPORTED_MODULE_0__.Component {
 
 /***/ },
 
+/***/ "./app/components/MetricChart.js"
+/*!***************************************!*\
+  !*** ./app/components/MetricChart.js ***!
+  \***************************************/
+(__unused_webpack_module, __webpack_exports__, __webpack_require__) {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   "default": () => (/* binding */ MetricChart)
+/* harmony export */ });
+/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! react */ "./node_modules/react/index.js");
+/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_0___default = /*#__PURE__*/__webpack_require__.n(react__WEBPACK_IMPORTED_MODULE_0__);
+/* harmony import */ var chart_js__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! chart.js */ "./node_modules/chart.js/dist/chart.js");
+/* harmony import */ var _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../actions/ProfileActions */ "./app/actions/ProfileActions.js");
+/* harmony import */ var _types_ChartTypes__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../types/ChartTypes */ "./app/types/ChartTypes.js");
+/* harmony import */ var _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../utils/MiscUtils */ "./app/utils/MiscUtils.js");
+/* harmony import */ var _Theme__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../Theme */ "./app/Theme.js");
+
+
+
+
+
+
+const baseColors = [
+    '#0091ea',
+    '#d50000',
+    '#00c853',
+    '#aa00ff',
+    '#ffab00',
+    '#c51162',
+    '#2962ff',
+    '#ff6d00',
+    '#00bfa5',
+    '#304ffe',
+    '#00b8d4',
+    '#6200ea',
+    '#ffd600',
+    '#dd2c00',
+    '#5d4037',
+    '#455a64',
+    '#64dd17',
+    '#aeea00',
+];
+const colors = [];
+for (let i = 0; i < 24; i++) {
+    colors.push(...baseColors);
+}
+class MetricChart extends react__WEBPACK_IMPORTED_MODULE_0__.Component {
+    constructor(props, context) {
+        super(props, context);
+        this.ticks = (axis) => {
+            let ticks = axis.ticks;
+            let newTicks = [];
+            let dataset = Object.values(this.data)[0];
+            let tickMod = 3600000;
+            let len = dataset.length;
+            if (len) {
+                let first = dataset[0];
+                let last = dataset[len - 1];
+                let range = last.x - first.x;
+                if (range >= 2833920000) {
+                    tickMod = 604800000;
+                }
+                else if (range >= 1451520000) {
+                    tickMod = 172800000;
+                }
+                else if (range >= 611280000) {
+                    tickMod = 86400000;
+                }
+                else if (range >= 276480000) {
+                    tickMod = 43200000;
+                }
+                else if (range >= 89280000) {
+                    tickMod = 21600000;
+                }
+                else if (range >= 10800000) {
+                    tickMod = 3600000;
+                }
+                else {
+                    tickMod = 600000;
+                }
+            }
+            for (let i = 0; i < ticks.length; i++) {
+                let tick = ticks[i];
+                if (tick.value % tickMod === 0) {
+                    newTicks.push(tick);
+                }
+            }
+            axis.ticks = newTicks;
+        };
+        this.config = () => {
+            this.labels = _types_ChartTypes__WEBPACK_IMPORTED_MODULE_3__.getChartLabels(this.props.resource, this.data);
+            let self = this;
+            let config = {
+                type: 'line',
+                options: {
+                    scales: {
+                        x: {
+                            type: 'time',
+                            title: {
+                                display: true,
+                                text: 'Time',
+                                color: _Theme__WEBPACK_IMPORTED_MODULE_5__.chartColor1(),
+                                padding: 0,
+                                font: {
+                                    weight: 'bold',
+                                },
+                            },
+                            time: {
+                                unit: 'minute',
+                                displayFormats: {
+                                    minute: 'HH:mm',
+                                },
+                            },
+                            ticks: {
+                                stepSize: 1,
+                                count: 100,
+                                maxTicksLimit: 100,
+                                color: _Theme__WEBPACK_IMPORTED_MODULE_5__.chartColor1(),
+                                source: 'data',
+                            },
+                            grid: {
+                                color: _Theme__WEBPACK_IMPORTED_MODULE_5__.chartColor2(),
+                            },
+                            beforeTickToLabelConversion: this.ticks,
+                        },
+                        y: {
+                            min: this.labels.resource_min,
+                            max: this.labels.resource_max,
+                            suggestedMax: this.labels.resource_suggested_max,
+                            offset: false,
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: this.labels.resource_label,
+                                color: _Theme__WEBPACK_IMPORTED_MODULE_5__.chartColor1(),
+                                padding: 0,
+                                font: {
+                                    weight: 'bold',
+                                },
+                            },
+                            ticks: {
+                                color: _Theme__WEBPACK_IMPORTED_MODULE_5__.chartColor1(),
+                                callback: (val) => {
+                                    switch (this.labels.resource_type) {
+                                        case 'bytes':
+                                            return _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_4__.formatBytes(val, 0);
+                                        default:
+                                            return val;
+                                    }
+                                }
+                            },
+                            grid: {
+                                color: _Theme__WEBPACK_IMPORTED_MODULE_5__.chartColor2(),
+                            },
+                        },
+                    },
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: this.labels.title,
+                            color: _Theme__WEBPACK_IMPORTED_MODULE_5__.chartColor1(),
+                            padding: 3,
+                            font: {
+                                size: 13,
+                            },
+                        },
+                        tooltip: {
+                            enabled: false,
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                            external: (context) => {
+                                let toolElm = document.getElementById('chartjs-tooltip');
+                                if (!toolElm) {
+                                    toolElm = document.createElement('div');
+                                    toolElm.id = 'chartjs-tooltip';
+                                    toolElm.className = 'bp5-card';
+                                    toolElm.innerHTML = '<table class="bp5-html-table ' +
+                                        'bp5-html-table-bordered bp5-html-table-striped ' +
+                                        'bp5-small"></table>';
+                                    document.body.appendChild(toolElm);
+                                }
+                                const model = context.tooltip;
+                                if (model.opacity === 0) {
+                                    toolElm.style.opacity = '0';
+                                    return;
+                                }
+                                function getBody(bodyItem) {
+                                    return bodyItem.lines;
+                                }
+                                let boxRect = this.props.getBoxRect();
+                                let boxBottom = boxRect.bottom + window.pageYOffset;
+                                let boxTop = boxRect.top + window.pageYOffset + 130;
+                                let rowCount = 0;
+                                let height = 0;
+                                if (model.body) {
+                                    const titleLines = model.title || [];
+                                    const bodyLines = model.body.map(getBody);
+                                    let innerHtml = '<thead>';
+                                    titleLines.forEach(function (title) {
+                                        innerHtml += '<tr><th colspan="2">' + title + '</th></tr>';
+                                    });
+                                    innerHtml += '</thead><tbody>';
+                                    let tableRows = [];
+                                    bodyLines.forEach(function (body, i) {
+                                        if (!body || !body.length) {
+                                            return;
+                                        }
+                                        let items = body[0].split(';');
+                                        if (items.length < 2) {
+                                            return;
+                                        }
+                                        const colors = model.labelColors[i];
+                                        let style = 'background:' + colors.backgroundColor;
+                                        style += '; border-color:' + colors.borderColor;
+                                        const span = '<span style="' + style + '"></span>';
+                                        tableRows.push('<td class="line-box">' + span + items[0] +
+                                            '</td><td>' + items[1] + '</td>');
+                                        rowCount += 1;
+                                    });
+                                    height = 26.33 + (rowCount * 17.33);
+                                    let double = false;
+                                    let curRow = '';
+                                    let curTime = Math.round(Date.now() / 1000);
+                                    if (curTime - this.lastDouble < 60 &&
+                                        height > (boxRect.height - 280)) {
+                                        double = true;
+                                        this.lastDouble = curTime;
+                                    }
+                                    else if (height > (boxRect.height - 130)) {
+                                        double = true;
+                                        this.lastDouble = curTime;
+                                    }
+                                    rowCount = 0;
+                                    tableRows.forEach(function (columns, i) {
+                                        if (double && !curRow) {
+                                            curRow = columns;
+                                        }
+                                        else {
+                                            innerHtml += '<tr>' + curRow + columns + '</tr>';
+                                            curRow = '';
+                                            rowCount += 1;
+                                        }
+                                    });
+                                    if (curRow) {
+                                        innerHtml += '<tr>' + curRow + '</tr>';
+                                        curRow = '';
+                                        rowCount += 1;
+                                    }
+                                    height = 26.33 + (rowCount * 17.33);
+                                    innerHtml += '</tbody>';
+                                    let tableRoot = toolElm.querySelector('table');
+                                    tableRoot.innerHTML = innerHtml;
+                                }
+                                toolElm = document.getElementById('chartjs-tooltip');
+                                const position = context.chart.canvas.getBoundingClientRect();
+                                toolElm.style.opacity = '1';
+                                toolElm.style.position = 'absolute';
+                                if (this.props.left) {
+                                    toolElm.style.right = "";
+                                    toolElm.style.left = (document.body.offsetWidth -
+                                        position.right + window.pageXOffset - 18) + 'px';
+                                }
+                                else {
+                                    toolElm.style.left = "";
+                                    toolElm.style.right = (document.body.offsetWidth -
+                                        position.left + window.pageXOffset + 3) + 'px';
+                                }
+                                let toolTop = Math.round(position.top + (position.height / 2) -
+                                    (height / 2) + window.pageYOffset);
+                                if (height > (boxRect.height - 130)) {
+                                    toolTop = Math.round(boxRect.top + (boxRect.height / 2) -
+                                        (height / 2) + window.pageYOffset);
+                                }
+                                else if (toolTop < boxTop) {
+                                    toolTop = boxTop;
+                                }
+                                else if ((toolTop + height) > boxBottom) {
+                                    toolTop = boxBottom - height;
+                                }
+                                toolElm.style.top = toolTop + 'px';
+                                toolElm.style.pointerEvents = 'none';
+                            },
+                            callbacks: {
+                                label(item) {
+                                    let raw = item.raw;
+                                    if (self.labels.hide_zero && !raw.y) {
+                                        return '';
+                                    }
+                                    let val = '';
+                                    if (raw) {
+                                        switch (self.labels.resource_type) {
+                                            case 'bytes':
+                                                val = _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_4__.formatBytes(raw.y, self.labels.resource_fixed);
+                                                break;
+                                            case 'float':
+                                                val = raw.y.toFixed(self.labels.resource_fixed);
+                                                break;
+                                            default:
+                                                val = raw.y;
+                                        }
+                                    }
+                                    let dataset = item.dataset;
+                                    return dataset.label + ';' + val +
+                                        self.labels.resource_suffix;
+                                },
+                            },
+                        },
+                    },
+                },
+                data: {
+                    datasets: [],
+                },
+            };
+            let data = _types_ChartTypes__WEBPACK_IMPORTED_MODULE_3__.getChartData(this.props.resource, this.data);
+            for (let i = 0; i < this.labels.datasets.length; i++) {
+                let datasetLabels = this.labels.datasets[i];
+                config.data.datasets.push({
+                    label: datasetLabels.label,
+                    data: data[i],
+                    fill: 'origin',
+                    pointRadius: 0,
+                    backgroundColor: colors[i] + '15',
+                    borderColor: colors[i],
+                    borderWidth: 2,
+                });
+            }
+            return config;
+        };
+        this.state = {
+            hidden: false,
+            disabled: false,
+        };
+        this.chartRef = react__WEBPACK_IMPORTED_MODULE_0__.createRef();
+    }
+    loadChart() {
+        return _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_2__.chart(this.props.profile, this.props.resource, this.period, this.interval);
+    }
+    update(sync, period, interval) {
+        let refresh = this.period === period && this.interval === interval;
+        this.sync = sync;
+        this.period = period;
+        this.interval = interval;
+        let loading = true;
+        this.props.onLoading();
+        this.loadChart().then((data) => {
+            if (loading) {
+                loading = false;
+                this.props.onLoaded();
+            }
+            if (data && data.has_data && data.data) {
+                if (this.state.hidden) {
+                    this.setState({
+                        ...this.state,
+                        hidden: false,
+                    });
+                }
+                this.data = data.data;
+                if (this.chart) {
+                    this.updateChart(refresh);
+                }
+                else {
+                    this.chart = new chart_js__WEBPACK_IMPORTED_MODULE_1__.Chart(this.chartRef.current, this.config());
+                }
+            }
+            else {
+                if (!this.state.hidden) {
+                    this.setState({
+                        ...this.state,
+                        hidden: true,
+                    });
+                }
+            }
+        }).catch(() => {
+            if (loading) {
+                loading = false;
+                this.props.onLoaded();
+            }
+        });
+    }
+    updateChart(refresh) {
+        try {
+            this.labels = _types_ChartTypes__WEBPACK_IMPORTED_MODULE_3__.getChartLabels(this.props.resource, this.data);
+            let data = _types_ChartTypes__WEBPACK_IMPORTED_MODULE_3__.getChartData(this.props.resource, this.data);
+            let dataLen = data.length;
+            let datasetsLen = this.chart.data.datasets.length;
+            for (let i = 0; i < Math.min(dataLen, datasetsLen); i++) {
+                this.chart.data.datasets[i].label = this.labels.datasets[i].label;
+                this.chart.data.datasets[i].data = data[i];
+            }
+            if (dataLen > datasetsLen) {
+                for (let i = datasetsLen; i < dataLen; i++) {
+                    this.chart.data.datasets.push({
+                        label: this.labels.datasets[i].label,
+                        data: data[i],
+                        fill: 'origin',
+                        pointRadius: 0,
+                        backgroundColor: colors[i] + '15',
+                        borderColor: colors[i],
+                        borderWidth: 2,
+                    });
+                }
+            }
+            else if (datasetsLen > dataLen) {
+                for (let i = 0; i < datasetsLen - dataLen; i++) {
+                    this.chart.data.datasets.pop();
+                }
+            }
+            this.chart.update(refresh ? 'none' : undefined);
+        }
+        catch (error) {
+            console.error(error);
+        }
+    }
+    componentDidMount() {
+        this.sync = this.props.sync;
+        this.period = this.props.period;
+        this.interval = this.props.interval;
+        let loading = true;
+        this.props.onLoading();
+        this.loadChart().then((data) => {
+            if (loading) {
+                loading = false;
+                this.props.onLoaded();
+            }
+            if (data && data.has_data && data.data) {
+                if (this.state.hidden) {
+                    this.setState({
+                        ...this.state,
+                        hidden: false,
+                    });
+                }
+                this.data = data.data;
+                this.chart = new chart_js__WEBPACK_IMPORTED_MODULE_1__.Chart(this.chartRef.current, this.config());
+            }
+            else {
+                if (!this.state.hidden) {
+                    this.setState({
+                        ...this.state,
+                        hidden: true,
+                    });
+                }
+            }
+        }).catch(() => {
+            if (loading) {
+                loading = false;
+                this.props.onLoaded();
+            }
+        });
+    }
+    componentWillUnmount() {
+        if (this.chart) {
+            this.chart.destroy();
+        }
+    }
+    render() {
+        if ((this.sync !== undefined && this.period !== undefined &&
+            this.interval !== undefined) &&
+            (this.props.sync !== this.sync ||
+                this.props.period !== this.period ||
+                this.props.interval !== this.interval)) {
+            this.update(this.props.sync, this.props.period, this.props.interval);
+        }
+        return react__WEBPACK_IMPORTED_MODULE_0__.createElement("canvas", { hidden: this.state.hidden, ref: this.chartRef });
+    }
+}
+
+
+/***/ },
+
+/***/ "./app/components/MetricCharts.js"
+/*!****************************************!*\
+  !*** ./app/components/MetricCharts.js ***!
+  \****************************************/
+(__unused_webpack_module, __webpack_exports__, __webpack_require__) {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   "default": () => (/* binding */ MetricCharts)
+/* harmony export */ });
+/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! react */ "./node_modules/react/index.js");
+/* harmony import */ var react__WEBPACK_IMPORTED_MODULE_0___default = /*#__PURE__*/__webpack_require__.n(react__WEBPACK_IMPORTED_MODULE_0__);
+/* harmony import */ var _MetricChart__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./MetricChart */ "./app/components/MetricChart.js");
+
+
+const css = {
+    buttons: {
+        marginTop: '8px',
+    },
+    button: {
+        margin: '8px 0 0 8px',
+    },
+    chartGroup: {
+        flex: 1,
+        minWidth: '250px',
+        margin: '0 10px',
+        marginBottom: '5px',
+        marginTop: '10px',
+    },
+};
+class MetricCharts extends react__WEBPACK_IMPORTED_MODULE_0__.Component {
+    constructor(props, context) {
+        super(props, context);
+        this.onVisibility = () => {
+            this.schedule();
+            if (!this.props.disabled && !document.hidden) {
+                this.refresh();
+            }
+        };
+        this.state = {
+            sync: 0,
+            period: 1440,
+            interval: 30,
+            loading: {},
+        };
+        this.chartBoxRef = react__WEBPACK_IMPORTED_MODULE_0__.createRef();
+    }
+    componentDidMount() {
+        this.schedule();
+        document.addEventListener('visibilitychange', this.onVisibility);
+    }
+    componentDidUpdate(prevProps) {
+        if (prevProps.disabled !== this.props.disabled) {
+            this.schedule();
+        }
+    }
+    componentWillUnmount() {
+        clearTimeout(this.timeout);
+        document.removeEventListener('visibilitychange', this.onVisibility);
+    }
+    schedule() {
+        clearTimeout(this.timeout);
+        if (this.props.disabled || document.hidden) {
+            return;
+        }
+        let delay = 60000 - (Date.now() % 60000) + 2000;
+        this.timeout = setTimeout(() => {
+            this.schedule();
+            this.refresh();
+        }, delay);
+    }
+    refresh() {
+        this.setState({
+            ...this.state,
+            sync: this.state.sync + 1,
+        });
+    }
+    getDefaultInterval(period) {
+        switch (period) {
+            case 60:
+                return 1;
+            case 720:
+                return 15;
+            case 1440:
+                return 30;
+            case 4320:
+                return 60;
+            default:
+                return 30;
+        }
+    }
+    setLoading(resource) {
+        let loading = {
+            ...this.state.loading,
+        };
+        loading[resource] = true;
+        this.setState({
+            ...this.state,
+            loading: loading,
+        });
+    }
+    setLoaded(resource) {
+        let loading = {
+            ...this.state.loading,
+        };
+        delete loading[resource];
+        this.setState({
+            ...this.state,
+            loading: loading,
+        });
+    }
+    periodButton(label, period) {
+        return react__WEBPACK_IMPORTED_MODULE_0__.createElement("button", { className: 'bp5-button bp5-small' +
+                (this.state.period === period ? ' bp5-active' : ''), type: "button", onClick: () => {
+                this.setState({
+                    ...this.state,
+                    period: period,
+                    interval: this.getDefaultInterval(period),
+                });
+            } }, label);
+    }
+    render() {
+        if (this.props.disabled) {
+            return react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", null);
+        }
+        return react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { ref: this.chartBoxRef },
+            react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { className: "layout horizontal wrap center-justified" },
+                react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { className: "bp5-button-group", style: css.buttons },
+                    this.periodButton('1 Hour', 60),
+                    this.periodButton('12 Hours', 720),
+                    this.periodButton('24 Hours', 1440),
+                    this.periodButton('3 Days', 4320))),
+            react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { className: "layout horizontal wrap" },
+                react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { style: css.chartGroup },
+                    react__WEBPACK_IMPORTED_MODULE_0__.createElement(_MetricChart__WEBPACK_IMPORTED_MODULE_1__["default"], { profile: this.props.profile, resource: 'bandwidth', sync: this.state.sync, period: this.state.period, interval: this.state.interval, left: true, onLoading: () => {
+                            this.setLoading('bandwidth');
+                        }, onLoaded: () => {
+                            this.setLoaded('bandwidth');
+                        }, getBoxRect: () => {
+                            return this.chartBoxRef.current.getBoundingClientRect();
+                        } }))));
+    }
+}
+
+
+/***/ },
+
 /***/ "./app/components/PageInfo.js"
 /*!************************************!*\
   !*** ./app/components/PageInfo.js ***!
@@ -7113,6 +7746,8 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _PageInfo__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./PageInfo */ "./app/components/PageInfo.js");
 /* harmony import */ var _ProfileConnect__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./ProfileConnect */ "./app/components/ProfileConnect.js");
 /* harmony import */ var _ProfileSettings__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./ProfileSettings */ "./app/components/ProfileSettings.js");
+/* harmony import */ var _MetricCharts__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./MetricCharts */ "./app/components/MetricCharts.js");
+
 
 
 
@@ -7277,7 +7912,8 @@ class Profile extends react__WEBPACK_IMPORTED_MODULE_0__.Component {
             statusLabel = "Status";
             statusVal = profile.formattedStatus();
         }
-        let open = this.state.open || !!profile.registration_key;
+        let open = this.state.open || !!profile.registration_key ||
+            !!profile.auth_reconnect;
         let fieldsLeft = [
             {
                 label: 'User',
@@ -7358,9 +7994,9 @@ class Profile extends react__WEBPACK_IMPORTED_MODULE_0__.Component {
             react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { style: css.box, hidden: this.props.minimal && !open },
                 react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { style: css.toast, hidden: !profile.auth_reconnect, className: "bp5-toast bp5-intent-primary bp5-overlay-content" },
                     react__WEBPACK_IMPORTED_MODULE_0__.createElement("span", { className: "bp5-toast-message" },
-                        react__WEBPACK_IMPORTED_MODULE_0__.createElement("span", { style: css.toastHeader }, "Connection Lost"),
+                        react__WEBPACK_IMPORTED_MODULE_0__.createElement("span", { style: css.toastHeader }, "Authentication Required"),
                         react__WEBPACK_IMPORTED_MODULE_0__.createElement("br", null),
-                        "Authentication required to reconnect")),
+                        "Connect profile to authenticate")),
                 react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { className: "layout vertical", style: css.regBox, hidden: !profile.registration_key },
                     react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { className: "bp5-card layout vertical", style: css.reg },
                         react__WEBPACK_IMPORTED_MODULE_0__.createElement("h3", { className: "bp5-text-intent-danger", style: css.regTitle }, "Device Registration Required"),
@@ -7372,6 +8008,7 @@ class Profile extends react__WEBPACK_IMPORTED_MODULE_0__.Component {
                     react__WEBPACK_IMPORTED_MODULE_0__.createElement(_PageInfo__WEBPACK_IMPORTED_MODULE_4__["default"], { style: css.label, fields: fieldsRight })),
                 react__WEBPACK_IMPORTED_MODULE_0__.createElement(_PageInfo__WEBPACK_IMPORTED_MODULE_4__["default"], { style: css.labelLast, hidden: !longIp, fields: fieldsLong }),
                 react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { style: css.message, hidden: !this.state.message }, this.state.message),
+                react__WEBPACK_IMPORTED_MODULE_0__.createElement(_MetricCharts__WEBPACK_IMPORTED_MODULE_7__["default"], { profile: profile.id, disabled: this.props.minimal && !open }),
                 react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { className: "layout horizontal" },
                     react__WEBPACK_IMPORTED_MODULE_0__.createElement("div", { style: css.buttons },
                         react__WEBPACK_IMPORTED_MODULE_0__.createElement(_ProfileConnect__WEBPACK_IMPORTED_MODULE_5__["default"], { profile: this.props.profile }),
@@ -9521,6 +10158,69 @@ class ZerosStore extends _EventEmitter__WEBPACK_IMPORTED_MODULE_1__["default"] {
 
 /***/ },
 
+/***/ "./app/types/ChartTypes.js"
+/*!*********************************!*\
+  !*** ./app/types/ChartTypes.js ***!
+  \*********************************/
+(__unused_webpack_module, __webpack_exports__, __webpack_require__) {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   getChartData: () => (/* binding */ getChartData),
+/* harmony export */   getChartLabels: () => (/* binding */ getChartLabels)
+/* harmony export */ });
+function getChartLabels(resource, data) {
+    switch (resource) {
+        case 'bandwidth':
+            let bandwidthData = data;
+            let bandwidthDatasets = [];
+            for (let key of Object.keys(bandwidthData).sort()) {
+                let label = '';
+                switch (key) {
+                    case 'bs':
+                        label = 'Transmitted';
+                        break;
+                    case 'br':
+                        label = 'Received';
+                        break;
+                    default:
+                        label = 'Unknown';
+                }
+                bandwidthDatasets.push({
+                    label: label,
+                });
+            }
+            return {
+                title: 'Bandwidth',
+                resource_label: 'Traffic',
+                resource_type: 'bytes',
+                resource_suffix: '',
+                resource_fixed: 2,
+                resource_min: 0,
+                resource_suggested_max: 1024,
+                hide_zero: true,
+                datasets: bandwidthDatasets,
+            };
+    }
+    return undefined;
+}
+function getChartData(resource, data) {
+    switch (resource) {
+        case 'bandwidth':
+            let bandwidthData = data;
+            let bandwidthChart = [];
+            for (let key of Object.keys(bandwidthData).sort()) {
+                bandwidthChart.push(bandwidthData[key]);
+            }
+            return bandwidthChart;
+    }
+    return undefined;
+}
+
+
+/***/ },
+
 /***/ "./app/types/ConfigTypes.js"
 /*!**********************************!*\
   !*** ./app/types/ConfigTypes.js ***!
@@ -9597,19 +10297,21 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _Constants__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../Constants */ "./app/Constants.js");
 /* harmony import */ var _Auth__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../Auth */ "./app/Auth.js");
 /* harmony import */ var _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../utils/MiscUtils */ "./app/utils/MiscUtils.js");
-/* harmony import */ var _Request__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../Request */ "./app/Request.js");
-/* harmony import */ var _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../utils/RequestUtils */ "./app/utils/RequestUtils.js");
-/* harmony import */ var _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../actions/ProfileActions */ "./app/actions/ProfileActions.js");
-/* harmony import */ var _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ../actions/ServiceActions */ "./app/actions/ServiceActions.js");
-/* harmony import */ var _Errors__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../Errors */ "./app/Errors.js");
-/* harmony import */ var _Logger__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../Logger */ "./app/Logger.js");
-/* harmony import */ var _Config__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ../Config */ "./app/Config.js");
-/* harmony import */ var path__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! path */ "path");
-/* harmony import */ var path__WEBPACK_IMPORTED_MODULE_10___default = /*#__PURE__*/__webpack_require__.n(path__WEBPACK_IMPORTED_MODULE_10__);
-/* harmony import */ var util__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! util */ "util");
-/* harmony import */ var util__WEBPACK_IMPORTED_MODULE_11___default = /*#__PURE__*/__webpack_require__.n(util__WEBPACK_IMPORTED_MODULE_11__);
-/* harmony import */ var crypto__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! crypto */ "crypto");
-/* harmony import */ var crypto__WEBPACK_IMPORTED_MODULE_12___default = /*#__PURE__*/__webpack_require__.n(crypto__WEBPACK_IMPORTED_MODULE_12__);
+/* harmony import */ var _utils_SyncUtils__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../utils/SyncUtils */ "./app/utils/SyncUtils.js");
+/* harmony import */ var _Request__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../Request */ "./app/Request.js");
+/* harmony import */ var _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../utils/RequestUtils */ "./app/utils/RequestUtils.js");
+/* harmony import */ var _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ../actions/ProfileActions */ "./app/actions/ProfileActions.js");
+/* harmony import */ var _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../actions/ServiceActions */ "./app/actions/ServiceActions.js");
+/* harmony import */ var _Errors__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../Errors */ "./app/Errors.js");
+/* harmony import */ var _Logger__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ../Logger */ "./app/Logger.js");
+/* harmony import */ var _Config__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ../Config */ "./app/Config.js");
+/* harmony import */ var path__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! path */ "path");
+/* harmony import */ var path__WEBPACK_IMPORTED_MODULE_11___default = /*#__PURE__*/__webpack_require__.n(path__WEBPACK_IMPORTED_MODULE_11__);
+/* harmony import */ var util__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! util */ "util");
+/* harmony import */ var util__WEBPACK_IMPORTED_MODULE_12___default = /*#__PURE__*/__webpack_require__.n(util__WEBPACK_IMPORTED_MODULE_12__);
+/* harmony import */ var crypto__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! crypto */ "crypto");
+/* harmony import */ var crypto__WEBPACK_IMPORTED_MODULE_13___default = /*#__PURE__*/__webpack_require__.n(crypto__WEBPACK_IMPORTED_MODULE_13__);
+
 
 
 
@@ -9751,10 +10453,10 @@ function New(self) {
         return passwordMode.split("_");
     };
     self.confPath = function () {
-        return path__WEBPACK_IMPORTED_MODULE_10___default().join(_Constants__WEBPACK_IMPORTED_MODULE_0__.dataPath, "profiles", this.id + ".conf");
+        return path__WEBPACK_IMPORTED_MODULE_11___default().join(_Constants__WEBPACK_IMPORTED_MODULE_0__.dataPath, "profiles", this.id + ".conf");
     };
     self.dataPath = function () {
-        return path__WEBPACK_IMPORTED_MODULE_10___default().join(_Constants__WEBPACK_IMPORTED_MODULE_0__.dataPath, "profiles", this.id + ".ovpn");
+        return path__WEBPACK_IMPORTED_MODULE_11___default().join(_Constants__WEBPACK_IMPORTED_MODULE_0__.dataPath, "profiles", this.id + ".ovpn");
     };
     self.encryptKey = async function (data) {
         let encryptionAvailable = await _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.encryptAvailable();
@@ -9827,8 +10529,8 @@ function New(self) {
             if (_Constants__WEBPACK_IMPORTED_MODULE_0__.platform === "darwin") {
                 let resp = await _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.exec("/usr/bin/security", "find-generic-password", "-w", "-s", "pritunl", "-a", this.id);
                 if (resp.error) {
-                    let err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.ReadError(resp.error, "Profiles: Failed to get key from keychain");
-                    _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err);
+                    let err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.ReadError(resp.error, "Profiles: Failed to get key from keychain");
+                    _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err);
                     return data;
                 }
                 data += new Buffer(resp.stdout.replace("\n", ""), "base64").toString();
@@ -9985,11 +10687,14 @@ function New(self) {
         this.token_ttl = data.token_ttl;
         this.disable_reconnect = data.disable_reconnect;
         this.restrict_client = data.restrict_client;
-        this.sync_hosts = data.sync_hosts;
-        this.sync_hash = data.sync_hash;
-        this.server_public_key = data.server_public_key;
-        this.server_box_public_key = data.server_box_public_key;
-        this.server_kem_public_key = data.server_kem_public_key;
+        this.sync_hosts = data.sync_hosts || this.sync_hosts;
+        this.sync_hash = data.sync_hash || this.sync_hash;
+        this.server_public_key = data.server_public_key ||
+            this.server_public_key;
+        this.server_box_public_key = data.server_box_public_key ||
+            this.server_box_public_key;
+        this.server_kem_public_key = data.server_kem_public_key ||
+            this.server_kem_public_key;
     };
     self.convertSystem = async function () {
         if (this.system) {
@@ -10002,68 +10707,68 @@ function New(self) {
             this.disabled = true;
         }
         try {
-            await _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_6__.disconnect(this);
+            await _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_7__.disconnect(this);
         }
         catch { }
         this.ovpn_data = await this.readData();
         try {
-            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.put('/sprofile')
+            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.put('/sprofile')
                 .set('Accept', 'application/json')
                 .send(this.exportSystem())
                 .end();
         }
         catch (err) {
-            err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(err, "Profiles: Failed to save system profile");
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err);
-            _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_5__.sync();
+            err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(err, "Profiles: Failed to save system profile");
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err);
+            _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_6__.sync();
             return;
         }
         await this.delete();
-        _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_5__.sync();
+        _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_6__.sync();
     };
     self.convertUser = async function () {
         if (!this.system) {
             return;
         }
         if (this.force_connect) {
-            let err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.WriteError(null, "Profiles: Profile autostart enforced by server", { profile_id: this.id });
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+            let err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.WriteError(null, "Profiles: Profile autostart enforced by server", { profile_id: this.id });
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
             return;
         }
         try {
-            await _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_6__.disconnect(this);
+            await _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_7__.disconnect(this);
         }
         catch { }
         try {
-            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.del('/sprofile/' + this.id)
+            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.del('/sprofile/' + this.id)
                 .set('Accept', 'application/json')
                 .end();
         }
         catch (err) {
-            err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(err, "Profiles: Failed to delete system profile");
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err);
-            _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_5__.sync();
+            err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(err, "Profiles: Failed to delete system profile");
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err);
+            _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_6__.sync();
             return;
         }
         this.system = false;
         await this.writeConf();
         await this.writeData(this.ovpn_data);
         this.ovpn_data = "";
-        _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_5__.sync();
+        _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_6__.sync();
     };
     self.writeConf = function () {
         if (this.system) {
             return new Promise((resolve) => {
-                _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.put('/sprofile')
+                _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.put('/sprofile')
                     .set('Accept', 'application/json')
                     .send(this.exportSystem())
                     .end()
                     .then((resp) => {
                     resolve();
-                    _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_5__.sync();
+                    _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_6__.sync();
                 }, (err) => {
-                    err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(err, "Profiles: Failed to save system profile");
-                    _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err);
+                    err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(err, "Profiles: Failed to save system profile");
+                    _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err);
                     resolve();
                     return;
                 });
@@ -10074,8 +10779,8 @@ function New(self) {
             _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.fileWriteAtomic(profilePath, this.exportConf()).then(() => {
                 resolve();
             }, (err) => {
-                err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.ReadError(err, "Profiles: Profile write error", { profile_path: profilePath });
-                _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+                err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.ReadError(err, "Profiles: Profile write error", { profile_path: profilePath });
+                _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
                 resolve();
             });
         });
@@ -10089,7 +10794,7 @@ function New(self) {
             data = await _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.fileRead(this.dataPath());
         }
         catch (err) {
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err);
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err);
             return "";
         }
         for (let line of data.split("\n")) {
@@ -10112,16 +10817,16 @@ function New(self) {
         if (this.system) {
             this.ovpn_data = data;
             return new Promise((resolve, reject) => {
-                _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.put('/sprofile')
+                _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.put('/sprofile')
                     .set('Accept', 'application/json')
                     .send(this.exportSystem())
                     .end()
                     .then((resp) => {
                     resolve();
-                    _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_5__.sync();
+                    _actions_ProfileActions__WEBPACK_IMPORTED_MODULE_6__.sync();
                 }, (err) => {
-                    err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(err, "Profiles: Failed to save system profile");
-                    _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err);
+                    err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(err, "Profiles: Failed to save system profile");
+                    _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err);
                     resolve();
                     return;
                 });
@@ -10129,13 +10834,13 @@ function New(self) {
         }
         return new Promise((resolve) => {
             let profilePath = this.dataPath();
-            if (!_Config__WEBPACK_IMPORTED_MODULE_9__["default"].safe_storage) {
+            if (!_Config__WEBPACK_IMPORTED_MODULE_10__["default"].safe_storage) {
                 this.extractKey(data).then((newData) => {
                     _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.fileWriteAtomic(profilePath, newData).then(() => {
                         resolve();
                     }, (err) => {
-                        err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.WriteError(err, "Profiles: Profile write error", { profile_path: profilePath });
-                        _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+                        err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.WriteError(err, "Profiles: Profile write error", { profile_path: profilePath });
+                        _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
                         resolve();
                     });
                 });
@@ -10145,8 +10850,8 @@ function New(self) {
                     _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.fileWriteAtomic(profilePath, newData).then(() => {
                         resolve();
                     }, (err) => {
-                        err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.WriteError(err, "Profiles: Profile write error", { profile_path: profilePath });
-                        _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+                        err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.WriteError(err, "Profiles: Profile write error", { profile_path: profilePath });
+                        _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
                         resolve();
                     });
                 });
@@ -10156,52 +10861,52 @@ function New(self) {
     self.readLog = async function () {
         let logData = "";
         try {
-            let resp = await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.get('/log/' + this.id)
+            let resp = await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.get('/log/' + this.id)
                 .end();
             logData = resp.data;
         }
         catch (err) {
-            err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(err, "Profiles: Profile log request error");
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+            err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(err, "Profiles: Profile log request error");
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
         }
         return logData;
     };
     self.clearLog = async function () {
         try {
-            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.del('/log/' + this.id)
+            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.del('/log/' + this.id)
                 .end();
         }
         catch (err) {
-            err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(err, "Profiles: Profile log request error");
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+            err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(err, "Profiles: Profile log request error");
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
         }
     };
     self.delete = async function () {
         try {
-            await _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_6__.disconnect(this);
+            await _actions_ServiceActions__WEBPACK_IMPORTED_MODULE_7__.disconnect(this);
         }
         catch {
         }
         if (this.system) {
             try {
-                await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.del('/sprofile/' + this.id)
+                await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.del('/sprofile/' + this.id)
                     .set('Accept', 'application/json')
                     .end();
             }
             catch (err) {
-                _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+                _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
             }
         }
         if (_Constants__WEBPACK_IMPORTED_MODULE_0__.platform === "darwin") {
             await _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.exec("/usr/bin/security", "delete-generic-password", "-s", "pritunl", "-a", this.id);
         }
         try {
-            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_4__.del('/log/' + this.id)
+            await _utils_RequestUtils__WEBPACK_IMPORTED_MODULE_5__.del('/log/' + this.id)
                 .set('Accept', 'application/json')
                 .end();
         }
         catch (err) {
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.errorAlert(err, 10);
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.errorAlert(err, 10);
         }
         try {
             await _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.fileDelete(this.confPath());
@@ -10213,122 +10918,32 @@ function New(self) {
         catch { }
     };
     self._importSync = async function (data) {
-        let sIndex;
-        let eIndex;
-        let tlsAuth = "";
-        let cert = "";
-        let key = "";
-        let jsonData = "";
-        let jsonFound = null;
-        let origData = await this.readData();
-        let dataLines = origData.split("\n");
-        let line;
-        let uvId;
-        let uvName;
-        for (let i = 0; i < dataLines.length; i++) {
-            line = dataLines[i];
-            if (line.startsWith("setenv UV_ID ")) {
-                uvId = line;
-            }
-            else if (line.startsWith("setenv UV_NAME ")) {
-                uvName = line;
-            }
+        let curData = await this.readData();
+        if (!curData) {
+            throw new _Errors__WEBPACK_IMPORTED_MODULE_8__.ReadError(null, "Profiles: Failed to read profile data for sync", { profile_id: this.id });
         }
-        dataLines = data.split("\n");
-        data = "";
-        for (let i = 0; i < dataLines.length; i++) {
-            line = dataLines[i];
-            if (jsonFound === null && line === "#{") {
-                jsonFound = true;
-            }
-            if (jsonFound === true && line.startsWith("#")) {
-                if (line === "#}") {
-                    jsonFound = false;
-                }
-                jsonData += line.replace("#", "");
-            }
-            else {
-                if (line.startsWith("setenv UV_ID ")) {
-                    line = uvId;
-                }
-                else if (line.startsWith("setenv UV_NAME ")) {
-                    line = uvName;
-                }
-                data += line + '\n';
-            }
-        }
-        let confData;
-        try {
-            confData = JSON.parse(jsonData);
-        }
-        catch {
-        }
-        if (confData) {
+        let syncData = _utils_SyncUtils__WEBPACK_IMPORTED_MODULE_3__.merge(curData, data);
+        if (syncData.conf) {
             this.sync_time = Math.round(Date.now() / 1000);
-            this.upsertConf(confData);
+            this.upsertConf(syncData.conf);
             await this.writeConf();
         }
-        let curData = "";
-        try {
-            curData = await this.readData();
-        }
-        catch (err) {
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.error(err);
-            return;
-        }
-        if (curData.indexOf("key-direction") >= 0 && data.indexOf("key-direction") < 0) {
-            tlsAuth += "key-direction 1\n";
-        }
-        sIndex = curData.indexOf("<tls-auth>");
-        eIndex = curData.indexOf("</tls-auth>");
-        if (sIndex >= 0 && eIndex >= 0) {
-            tlsAuth += curData.substring(sIndex, eIndex + 11) + "\n";
-        }
-        sIndex = curData.indexOf("<tls-crypt>");
-        eIndex = curData.indexOf("</tls-crypt>");
-        if (sIndex >= 0 && eIndex >= 0) {
-            tlsAuth += curData.substring(sIndex, eIndex + 12) + "\n";
-        }
-        if (data.includes("<cert>") && data.includes("</cert>")) {
-            sIndex = data.indexOf("<cert>");
-            eIndex = data.indexOf("</cert>");
-            if (sIndex >= 0 && eIndex >= 0) {
-                cert = data.substring(sIndex, eIndex + 7) + "\n";
-            }
-        }
-        if (!cert) {
-            sIndex = curData.indexOf("<cert>");
-            eIndex = curData.indexOf("</cert>");
-            if (sIndex >= 0 && eIndex >= 0) {
-                cert = curData.substring(sIndex, eIndex + 7) + "\n";
-            }
-        }
-        sIndex = curData.indexOf("<key>");
-        eIndex = curData.indexOf("</key>");
-        if (sIndex >= 0 && eIndex >= 0) {
-            key = curData.substring(sIndex, eIndex + 6) + "\n";
-        }
-        try {
-            await this.writeData(data + tlsAuth + cert + key);
-        }
-        catch (err) {
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.error(err);
-            return;
-        }
+        await this.writeData(syncData.data);
     };
     self._sync = function (syncHost) {
         return new Promise((resolve, reject) => {
-            let path = util__WEBPACK_IMPORTED_MODULE_11___default().format('/key/sync/%s/%s/%s/%s', this.organization_id, this.user_id, this.server_id, this.sync_hash);
+            let path = util__WEBPACK_IMPORTED_MODULE_12___default().format('/key/sync/%s/%s/%s/%s', this.organization_id, this.user_id, this.server_id, this.sync_hash);
             let authTimestamp = Math.floor(new Date().getTime() / 1000).toString();
             let authNonce = _utils_MiscUtils__WEBPACK_IMPORTED_MODULE_2__.nonce();
             let authString = [this.sync_token, authTimestamp,
                 authNonce, "GET", path].join("&");
-            let authSignature = crypto__WEBPACK_IMPORTED_MODULE_12___default().createHmac("sha512", this.sync_secret).update(authString).digest("base64");
+            let authSignature = crypto__WEBPACK_IMPORTED_MODULE_13___default().createHmac("sha512", this.sync_secret).update(authString).digest("base64");
             path += '?ver=2';
-            let req = new _Request__WEBPACK_IMPORTED_MODULE_3__.Request();
+            let req = new _Request__WEBPACK_IMPORTED_MODULE_4__.Request();
             req.get(path)
                 .tcp(syncHost)
                 .timeout(5)
+                .limit(_utils_SyncUtils__WEBPACK_IMPORTED_MODULE_3__.bodyLimit)
                 .secure(false)
                 .set("Auth-Token", _Auth__WEBPACK_IMPORTED_MODULE_1__.token)
                 .set("User-Agent", "pritunl")
@@ -10342,18 +10957,18 @@ function New(self) {
                     let err;
                     switch (resp.status) {
                         case 480:
-                            _Logger__WEBPACK_IMPORTED_MODULE_8__.info("Profiles: Skipping profile sync, requires subscription");
+                            _Logger__WEBPACK_IMPORTED_MODULE_9__.info("Profiles: Skipping profile sync, requires subscription");
                             break;
                         case 404:
-                            err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(null, "Profiles: Failed to sync profile, user not found");
+                            err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(null, "Profiles: Failed to sync profile, user not found");
                             reject(err);
                             return;
                         case 401:
-                            err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(null, "Profiles: Failed to sync profile, authentication failed");
+                            err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(null, "Profiles: Failed to sync profile, authentication failed");
                             reject(err);
                             return;
                         default:
-                            err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(null, "Profiles: Failed to sync profile, status: " + resp.status);
+                            err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(null, "Profiles: Failed to sync profile, status: " + resp.status);
                             reject(err);
                             return;
                     }
@@ -10372,15 +10987,15 @@ function New(self) {
                     resolve("");
                     return;
                 }
-                let confSignature = crypto__WEBPACK_IMPORTED_MODULE_12___default().createHmac("sha512", this.sync_secret).update(syncData.conf).digest("base64");
+                let confSignature = crypto__WEBPACK_IMPORTED_MODULE_13___default().createHmac("sha512", this.sync_secret).update(syncData.conf).digest("base64");
                 if (confSignature !== syncData.signature) {
-                    let err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.ParseError(null, "Profiles: Failed to sync profile, signature invalid");
+                    let err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.ParseError(null, "Profiles: Failed to sync profile, signature invalid");
                     reject(err);
                     return;
                 }
                 resolve(syncData.conf);
             }, (err) => {
-                err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.RequestError(err, "Profiles: Failed to sync profile configuration");
+                err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.RequestError(err, "Profiles: Failed to sync profile configuration");
                 reject(err);
                 return;
             });
@@ -10421,7 +11036,7 @@ function New(self) {
             }
         }
         if (syncError) {
-            _Logger__WEBPACK_IMPORTED_MODULE_8__.error(syncError);
+            _Logger__WEBPACK_IMPORTED_MODULE_9__.error(syncError);
             this.sync_time = -1;
             await this.writeConf();
         }
@@ -10430,8 +11045,8 @@ function New(self) {
                 await this._importSync(syncData);
             }
             catch (err) {
-                err = new _Errors__WEBPACK_IMPORTED_MODULE_7__.ParseError(err, "Profiles: Failed to parse profile sync", { profile_id: this.id });
-                _Logger__WEBPACK_IMPORTED_MODULE_8__.error(err);
+                err = new _Errors__WEBPACK_IMPORTED_MODULE_8__.ParseError(err, "Profiles: Failed to parse profile sync", { profile_id: this.id });
+                _Logger__WEBPACK_IMPORTED_MODULE_9__.error(err);
                 this.sync_time = -1;
                 await this.writeConf();
             }
@@ -11788,6 +12403,357 @@ function authGet(host, path, token, secret) {
         .set("Auth-Nonce", authNonce)
         .set("Auth-Signature", authSignature);
     return req;
+}
+
+
+/***/ },
+
+/***/ "./app/utils/SyncUtils.js"
+/*!********************************!*\
+  !*** ./app/utils/SyncUtils.js ***!
+  \********************************/
+(__unused_webpack_module, __webpack_exports__, __webpack_require__) {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   bodyLimit: () => (/* binding */ bodyLimit),
+/* harmony export */   filterConf: () => (/* binding */ filterConf),
+/* harmony export */   filterPem: () => (/* binding */ filterPem),
+/* harmony export */   filterText: () => (/* binding */ filterText),
+/* harmony export */   merge: () => (/* binding */ merge),
+/* harmony export */   mergeConf: () => (/* binding */ mergeConf),
+/* harmony export */   parseConf: () => (/* binding */ parseConf)
+/* harmony export */ });
+const bodyLimit = 8388608;
+const confLimit = 4194304;
+const nameLimit = 256;
+const textLimit = 16384;
+const idLimit = 256;
+const keyLimit = 32768;
+const blockNames = ["ca", "tls-auth", "tls-crypt", "cert", "key"];
+const blockReg = /^[ \t]*<([a-zA-Z-]+)>([ \t]|$)/;
+const hostReg = new RegExp("^https://" +
+    "([a-zA-Z0-9._-]{1,253}|\\[[a-fA-F0-9:.]{2,45}\\])(:[0-9]{1,5})?$");
+const pemHeadReg = /^-----BEGIN ([A-Z0-9 ]+)-----$/;
+const pemFootReg = /^-----END ([A-Z0-9 ]+)-----$/;
+const base64Reg = /^[a-zA-Z0-9+\/]+={0,2}$/;
+const boxKeyReg = /^[a-zA-Z0-9+\/]{43}=$/;
+const kemKeyReg = /^[a-zA-Z0-9+\/]{2091}=$/;
+function filterChars(str, limit, reg) {
+    if (str.length > limit) {
+        str = str.substring(0, limit);
+    }
+    return str.replace(reg, "");
+}
+function filterText(str, limit) {
+    if (str.length > limit) {
+        str = str.substring(0, limit);
+    }
+    return str.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufffd]/g, "");
+}
+function filterPem(str) {
+    return filterChars(str, keyLimit, /[^a-zA-Z0-9+\/=\- ]/g);
+}
+function filterBase64(str) {
+    return filterChars(str, keyLimit, /[^a-zA-Z0-9+\/=\-_]/g);
+}
+function filterId(str) {
+    return filterChars(str, idLimit, /[^a-zA-Z0-9:\-_]/g);
+}
+function filterHost(str) {
+    return filterChars(str, nameLimit, /[^a-zA-Z0-9\-.:_]/g);
+}
+function filterToken(str) {
+    return filterChars(str, nameLimit, /[^a-zA-Z0-9\-=_@.:\/#*+?^~]/g);
+}
+function filterName(str) {
+    return filterText(str, nameLimit).replace(/[\n\t]/g, " ").replace(/^ +| +$/g, "");
+}
+function parseConf(data) {
+    if (data.length > confLimit) {
+        throw new Error("Sync configuration exceeds size limit");
+    }
+    let conf = {
+        header: "",
+        lines: [],
+        blocks: {},
+    };
+    let block = "";
+    let headerFound = false;
+    let headerOpen = false;
+    for (let line of filterText(data, confLimit).split("\n")) {
+        if (block) {
+            if (line.replace(/^[ \t]+/, "").startsWith("</" + block + ">")) {
+                block = "";
+                continue;
+            }
+            conf.blocks[block].push(filterPem(line));
+            continue;
+        }
+        if (!headerFound && line === "#{") {
+            headerFound = true;
+            headerOpen = true;
+        }
+        if (headerOpen) {
+            if (line.startsWith("#")) {
+                if (line === "#}") {
+                    headerOpen = false;
+                }
+                conf.header += line.substring(1);
+                continue;
+            }
+            headerOpen = false;
+        }
+        let match = blockReg.exec(line);
+        if (match && blockNames.indexOf(match[1].toLowerCase()) !== -1) {
+            block = match[1].toLowerCase();
+            if (!conf.blocks[block]) {
+                conf.blocks[block] = [];
+            }
+            continue;
+        }
+        if (/[<>]/.test(line) || !line.replace(/[ \t]/g, "")) {
+            continue;
+        }
+        conf.lines.push(line);
+    }
+    return conf;
+}
+function blockData(conf, name) {
+    let lines = conf.blocks[name] || [];
+    let empty = true;
+    for (let line of lines) {
+        if (line.replace(/ /g, "")) {
+            empty = false;
+            break;
+        }
+    }
+    if (empty) {
+        return "";
+    }
+    return "<" + name + ">\n" + lines.join("\n") + "\n</" + name + ">\n";
+}
+function mergeConf(curConf, newConf) {
+    let uvId = "";
+    let uvName = "";
+    let keyDirection = false;
+    for (let line of curConf.lines) {
+        if (line.startsWith("setenv UV_ID ")) {
+            uvId = line;
+        }
+        else if (line.startsWith("setenv UV_NAME ")) {
+            uvName = line;
+        }
+        else if (line.startsWith("key-direction")) {
+            keyDirection = true;
+        }
+    }
+    let output = "";
+    let hasRemote = false;
+    for (let line of newConf.lines) {
+        if (line.startsWith("setenv UV_ID ")) {
+            line = uvId;
+        }
+        else if (line.startsWith("setenv UV_NAME ")) {
+            line = uvName;
+        }
+        else if (line.startsWith("remote ")) {
+            hasRemote = true;
+        }
+        else if (line.startsWith("key-direction")) {
+            keyDirection = false;
+        }
+        if (!line) {
+            continue;
+        }
+        output += line + "\n";
+    }
+    let ca = blockData(newConf, "ca");
+    if (!hasRemote || !ca) {
+        throw new Error("Sync configuration missing remote or ca");
+    }
+    let cert = blockData(newConf, "cert");
+    if (!cert) {
+        cert = blockData(curConf, "cert");
+    }
+    if (keyDirection) {
+        output += "key-direction 1\n";
+    }
+    output += ca;
+    output += blockData(curConf, "tls-auth");
+    output += blockData(curConf, "tls-crypt");
+    output += cert;
+    output += blockData(curConf, "key");
+    return output;
+}
+function fieldStr(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return "";
+    }
+    if (typeof val !== "string") {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function fieldBool(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return false;
+    }
+    if (typeof val !== "boolean") {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function fieldInt(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return 0;
+    }
+    if (typeof val !== "number" || !Number.isSafeInteger(val)) {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function fieldStrs(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return [];
+    }
+    if (!Array.isArray(val)) {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    let strs = [];
+    for (let item of val) {
+        if (item === undefined || item === null) {
+            strs.push("");
+        }
+        else if (typeof item !== "string") {
+            throw new Error("Sync configuration invalid " + key);
+        }
+        else {
+            strs.push(item);
+        }
+    }
+    return strs;
+}
+function fieldObj(data, key) {
+    let val = data[key];
+    if (val === undefined || val === null) {
+        return null;
+    }
+    if (typeof val !== "object" || Array.isArray(val)) {
+        throw new Error("Sync configuration invalid " + key);
+    }
+    return val;
+}
+function filterConf(data) {
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+        throw new Error("Sync configuration header invalid");
+    }
+    let remotesData;
+    let remotes = fieldObj(data, "remotes_data");
+    if (remotes) {
+        remotesData = {};
+        for (let host of Object.keys(remotes)) {
+            let remote = fieldObj(remotes, host);
+            let priority = 0;
+            if (remote) {
+                priority = fieldInt(remote, "priority");
+            }
+            if (!host || host === "__proto__" || filterHost(host) !== host) {
+                continue;
+            }
+            remotesData[host] = {
+                priority: priority,
+            };
+        }
+    }
+    let syncHosts = [];
+    for (let syncHost of fieldStrs(data, "sync_hosts")) {
+        if (hostReg.test(syncHost)) {
+            syncHosts.push(syncHost);
+        }
+    }
+    let publicKey = [];
+    for (let line of fieldStrs(data, "server_public_key")) {
+        line = filterPem(line);
+        if (line) {
+            publicKey.push(line);
+        }
+    }
+    if (publicKey.length) {
+        let head = pemHeadReg.exec(publicKey[0].replace(/ +$/, ""));
+        let foot = pemFootReg.exec(publicKey[publicKey.length - 1].replace(/ +$/, ""));
+        let body = publicKey.slice(1, -1).join("").replace(/ /g, "");
+        if (!head || !foot || head[1] !== foot[1] ||
+            body.length % 4 !== 0 || !base64Reg.test(body)) {
+            throw new Error("Sync configuration invalid server_public_key");
+        }
+    }
+    let boxPublicKey = filterBase64(fieldStr(data, "server_box_public_key"));
+    if (boxPublicKey && !boxKeyReg.test(boxPublicKey)) {
+        throw new Error("Sync configuration invalid server_box_public_key");
+    }
+    let kemPublicKey = [];
+    for (let line of fieldStrs(data, "server_kem_public_key")) {
+        line = filterBase64(line);
+        if (line) {
+            kemPublicKey.push(line);
+        }
+    }
+    if (kemPublicKey.length && !kemKeyReg.test(kemPublicKey.join(""))) {
+        throw new Error("Sync configuration invalid server_kem_public_key");
+    }
+    return {
+        name: filterName(fieldStr(data, "name")),
+        wg: fieldBool(data, "wg"),
+        organization_id: filterId(fieldStr(data, "organization_id")),
+        organization: filterName(fieldStr(data, "organization")),
+        server_id: filterId(fieldStr(data, "server_id")),
+        server: filterName(fieldStr(data, "server")),
+        user_id: filterId(fieldStr(data, "user_id")),
+        user: filterName(fieldStr(data, "user")),
+        pre_connect_msg: filterText(fieldStr(data, "pre_connect_msg"), textLimit),
+        remotes_data: remotesData,
+        hide_ovpn: fieldBool(data, "hide_ovpn"),
+        dynamic_firewall: fieldBool(data, "dynamic_firewall"),
+        geo_sort: filterToken(fieldStr(data, "geo_sort")),
+        force_connect: fieldBool(data, "force_connect"),
+        device_auth: fieldBool(data, "device_auth"),
+        sso_auth: fieldBool(data, "sso_auth"),
+        password_mode: filterId(fieldStr(data, "password_mode")),
+        token: fieldBool(data, "token"),
+        token_ttl: fieldInt(data, "token_ttl"),
+        disable_reconnect: fieldBool(data, "disable_reconnect"),
+        restrict_client: fieldBool(data, "restrict_client"),
+        sync_hosts: syncHosts.length ? syncHosts : undefined,
+        sync_hash: filterId(fieldStr(data, "sync_hash")) || undefined,
+        server_public_key: publicKey.length ? publicKey : undefined,
+        server_box_public_key: boxPublicKey || undefined,
+        server_kem_public_key: kemPublicKey.length ? kemPublicKey : undefined,
+    };
+}
+function merge(curData, data) {
+    let curConf = parseConf(curData);
+    let newConf = parseConf(data);
+    let conf = null;
+    if (newConf.header) {
+        let header;
+        try {
+            header = JSON.parse(newConf.header);
+        }
+        catch (err) {
+            throw new Error("Sync configuration header invalid");
+        }
+        conf = filterConf(header);
+    }
+    return {
+        conf: conf,
+        data: mergeConf(curConf, newConf),
+    };
 }
 
 
