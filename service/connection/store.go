@@ -19,6 +19,7 @@ var GlobalStore = &Store{
 }
 
 type Condition struct {
+	AuthError     bool `json:"auth_error"`
 	AuthReconnect bool `json:"auth_reconnect"`
 }
 
@@ -225,14 +226,21 @@ func (s *Store) SetAuthConnect(prflId string) {
 	}
 }
 
+func (s *Store) SetAuthError(prflId string, reconnect bool) {
+	s.conditionsLock.Lock()
+	defer s.conditionsLock.Unlock()
+
+	s.conditions[prflId] = &Condition{
+		AuthError:     true,
+		AuthReconnect: reconnect,
+	}
+}
+
 func (s *Store) UnsetAuthConnect(prflId string) {
 	s.conditionsLock.Lock()
 	defer s.conditionsLock.Unlock()
 
-	condition := s.conditions[prflId]
-	if condition != nil {
-		condition.AuthReconnect = false
-	}
+	delete(s.conditions, prflId)
 }
 
 func (s *Store) GetAll() (conns map[string]*Connection) {
