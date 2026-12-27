@@ -96,6 +96,8 @@ func profilePost(c *gin.Context) {
 
 	sprfl := sprofile.Get(data.Id)
 	if sprfl != nil {
+		connection.GlobalStore.UnsetAuthConnect(data.Id)
+
 		err = sprofile.Activate(data.Id, data.Mode, data.Password)
 		if err != nil {
 			utils.AbortWithError(c, 500, err)
@@ -110,6 +112,8 @@ func profilePost(c *gin.Context) {
 	if conn != nil {
 		conn.StopWait()
 	}
+
+	connection.GlobalStore.UnsetAuthConnect(data.Id)
 
 	prfl := &connection.Profile{
 		Id:                 data.Id,
