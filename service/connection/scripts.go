@@ -10,6 +10,8 @@ const (
 
 CONN_ID="%s"
 
+set -f
+
 for _i in $(seq 1 64) ; do
   optionname="foreign_option_${_i}"
   [ -n "${!optionname+x}" ] || break
@@ -20,10 +22,16 @@ for _i in $(seq 1 64) ; do
     part2=$(echo "$option" | cut -d " " -f 2)
     part3=$(echo "$option" | cut -d " " -f 3)
     if [ "$part2" == "DNS" ] ; then
-      DNS_SERVERS="$DNS_SERVERS $part3"
+      case "$part3" in
+        ""|*[!0-9A-Fa-f.:]*) ;;
+        *) DNS_SERVERS="$DNS_SERVERS $part3" ;;
+      esac
     fi
     if [[ "$part2" == "DOMAIN-SEARCH" ]] ; then
-      DNS_SEARCH="$DNS_SEARCH $part3"
+      case "$part3" in
+        ""|*[!0-9A-Za-z._-]*) ;;
+        *) DNS_SEARCH="$DNS_SEARCH $part3" ;;
+      esac
     fi
   fi
 done
@@ -103,6 +111,8 @@ exit 0
 
 CONN_ID="%s"
 
+set -f
+
 for _i in $(seq 1 64) ; do
   optionname="foreign_option_${_i}"
   [ -n "${!optionname+x}" ] || break
@@ -113,10 +123,16 @@ for _i in $(seq 1 64) ; do
     part2=$(echo "$option" | cut -d " " -f 2)
     part3=$(echo "$option" | cut -d " " -f 3)
     if [ "$part2" == "DNS" ] ; then
-      DNS_SERVERS="$DNS_SERVERS $part3"
+      case "$part3" in
+        ""|*[!0-9A-Fa-f.:]*) ;;
+        *) DNS_SERVERS="$DNS_SERVERS $part3" ;;
+      esac
     fi
     if [[ "$part2" == "DOMAIN-SEARCH" ]] ; then
-      DNS_SEARCH="$DNS_SEARCH $part3"
+      case "$part3" in
+        ""|*[!0-9A-Za-z._-]*) ;;
+        *) DNS_SEARCH="$DNS_SEARCH $part3" ;;
+      esac
     fi
   fi
 done
@@ -198,6 +214,8 @@ exit 0
 
 CONN_ID="%s"
 
+set -f
+
 /usr/sbin/scutil <<-EOF > /dev/null
 open
 remove State:/Network/Service/Pritunl/DNS
@@ -246,6 +264,8 @@ fi
 
 [ -x "$RESOLVCONF" ] || exit 0
 
+set -f
+
 case $script_type in
 
 up)
@@ -259,10 +279,16 @@ up)
       part2=$(echo "$option" | cut -d " " -f 2)
       part3=$(echo "$option" | cut -d " " -f 3)
       if [ "$part2" == "DNS" ] ; then
-        IF_DNS_NAMESERVERS="$IF_DNS_NAMESERVERS $part3"
+        case "$part3" in
+          ""|*[!0-9A-Fa-f.:]*) ;;
+          *) IF_DNS_NAMESERVERS="$IF_DNS_NAMESERVERS $part3" ;;
+        esac
       fi
       if [[ "$part2" == "DOMAIN-SEARCH" ]] ; then
-        IF_DNS_SEARCH="$IF_DNS_SEARCH $part3"
+        case "$part3" in
+          ""|*[!0-9A-Za-z._-]*) ;;
+          *) IF_DNS_SEARCH="$IF_DNS_SEARCH $part3" ;;
+        esac
       fi
     fi
   done
@@ -322,6 +348,8 @@ DBUS_NODE="/org/freedesktop/resolve1"
 
 SCRIPT_NAME="${BASH_SOURCE[0]##*/}"
 
+set -f
+
 [ -n "${ifconfig_local}" ] && echo "ifconfig_local=${ifconfig_local}${ifconfig_netmask:+ ifconfig_netmask=${ifconfig_netmask}}"
 [ -n "${ifconfig_remote}" ] && echo "ifconfig_remote=${ifconfig_remote}"
 
@@ -340,7 +368,7 @@ usage() {
 
 busctl_call() {
   # Preserve busctl's exit status
-  /usr/bin/busctl call "$DBUS_DEST" "$DBUS_NODE" "${DBUS_DEST}.Manager" "$@" || {
+  /usr/bin/busctl call "$DBUS_DEST" "$DBUS_NODE" "${DBUS_DEST}.Manager" -- "$@" || {
     local -i status=$?
     emerg "'busctl' exited with status $status"
     return $status
@@ -452,6 +480,12 @@ process_dns() {
   address="$1"
   shift
 
+  case "$address" in
+    ""|*[!0-9A-Fa-f.:]*)
+      err "Not a valid IPv6 or IPv4 address: '$address'"
+      return 1 ;;
+  esac
+
   if looks_like_ipv6 "$address"; then
     process_dns_ipv6 "$address" || return $?
   elif looks_like_ipv4 "$address"; then
@@ -463,14 +497,21 @@ process_dns() {
 }
 
 process_dns6() {
-  process_dns $1
+  process_dns "$1"
 }
 
 looks_like_ipv4() {
-  [[ -n "$1" ]] && {
-    local dots="${1//[^.]}"
-    (( ${#dots} == 3 ))
-  }
+  local -a _octets
+  local _octet
+  IFS=. read -r -a _octets <<<"$1"
+  (( ${#_octets[@]} == 4 )) || return 1
+  for _octet in "${_octets[@]}"; do
+    case "$_octet" in
+      ""|*[!0-9]*) return 1 ;;
+    esac
+    (( 10#$_octet <= 255 )) || return 1
+  done
+  return 0
 }
 
 looks_like_ipv6() {
@@ -633,9 +674,22 @@ process_dns_ipv6() {
   (( dns_server_count += 1 ))
 }
 
+valid_dns_domain() {
+  case "$1" in
+    ""|*[!0-9A-Za-z._-]*)
+      return 1 ;;
+  esac
+  return 0
+}
+
 process_domain() {
   local domain="$1"
   shift
+
+  if ! valid_dns_domain "$domain"; then
+    err "Not a valid DNS domain: '$domain'"
+    return 1
+  fi
 
   info "Adding DNS Domain ${domain}"
   if [[ $dns_domain_count -eq 1 ]]; then
@@ -658,6 +712,11 @@ process_domain_search() {
   local domain="$1"
   shift
 
+  if ! valid_dns_domain "$domain"; then
+    err "Not a valid DNS domain: '$domain'"
+    return 1
+  fi
+
   info "Adding DNS Search Domain ${domain}"
   (( dns_search_count += 1 ))
   dns_search+=("${domain}" false)
@@ -666,6 +725,11 @@ process_domain_search() {
 process_domain_route() {
   local domain="$1"
   shift
+
+  if ! valid_dns_domain "$domain"; then
+    err "Not a valid DNS domain: '$domain'"
+    return 1
+  fi
 
   info "Adding DNS Routed Domain ${domain}"
   (( dns_routed_count += 1 ))
@@ -767,6 +831,8 @@ fi
 [ -n "${ifconfig_local}" ] && echo "ifconfig_local=${ifconfig_local}${ifconfig_netmask:+ ifconfig_netmask=${ifconfig_netmask}}"
 [ -n "${ifconfig_remote}" ] && echo "ifconfig_remote=${ifconfig_remote}"
 
+set -f
+
 echo "dns-updown: script_type=${script_type} dev=${dev}"
 echo "dns-updown: dns_vars_file=${dns_vars_file:-<not_set>}"
 
@@ -807,7 +873,7 @@ function do_resolved_servers {
     done
 
     echo "dns-updown: resolvectl dns ${dev} ${addrs}"
-    resolvectl dns "$dev" $addrs
+    resolvectl dns "$dev" -- $addrs
 }
 
 function do_resolved_domains {
@@ -837,7 +903,7 @@ function do_resolved_domains {
     fi
 
     echo "dns-updown: resolvectl domain ${dev} ${list}"
-    resolvectl domain "$dev" $list
+    resolvectl domain "$dev" -- $list
 }
 
 function do_resolved_dnssec {
