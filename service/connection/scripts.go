@@ -3,7 +3,53 @@ package connection
 const (
 	blockScript        = "#!/bin/bash\n"
 	blockScriptWindows = "@echo off\n"
-	upScriptDarwin     = `#!/bin/bash -e
+
+	scriptValidators = `
+valid_ipv4() {
+  local re='^([0-9]{1,3})[.]([0-9]{1,3})[.]([0-9]{1,3})[.]([0-9]{1,3})$'
+  local octet
+
+  [[ "$1" =~ $re ]] || return 1
+  for octet in "${BASH_REMATCH[@]:1:4}"; do
+    (( 10#$octet <= 255 )) || return 1
+  done
+  return 0
+}
+
+valid_ipv6() {
+  local address="$1" ending="${1##*:}"
+  local group='[0-9A-Fa-f]{1,4}'
+  local full="^(${group}:){7}${group}\$"
+  local short="^(${group}(:${group})*)?::(${group}(:${group})*)?\$"
+
+  if valid_ipv4 "$ending"; then
+    address="${address/$ending/0:0}"
+  fi
+
+  [[ "$address" =~ $full ]] && return 0
+  [[ "$address" =~ $short ]] || return 1
+
+  set -- ${address//:/ }
+  [ "$#" -le 7 ]
+}
+
+valid_address() {
+  valid_ipv4 "$1" || valid_ipv6 "$1"
+}
+
+valid_domain() {
+  case "$1" in
+    .) return 0 ;;
+    ""|.*|-*|*..*|*.-*|*[!0-9A-Za-z._-]*) return 1 ;;
+  esac
+  return 0
+}
+`
+
+	upScriptDarwin = `#!/bin/bash -e
+
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+export LC_ALL=C
 
 [ -n "${ifconfig_local}" ] && echo "ifconfig_local=${ifconfig_local}${ifconfig_netmask:+ ifconfig_netmask=${ifconfig_netmask}}"
 [ -n "${ifconfig_remote}" ] && echo "ifconfig_remote=${ifconfig_remote}"
@@ -11,7 +57,7 @@ const (
 CONN_ID="%s"
 
 set -f
-
+` + scriptValidators + `
 for _i in $(seq 1 64) ; do
   optionname="foreign_option_${_i}"
   [ -n "${!optionname+x}" ] || break
@@ -22,16 +68,18 @@ for _i in $(seq 1 64) ; do
     part2=$(echo "$option" | cut -d " " -f 2)
     part3=$(echo "$option" | cut -d " " -f 3)
     if [ "$part2" == "DNS" ] ; then
-      case "$part3" in
-        ""|*[!0-9A-Fa-f.:]*) ;;
-        *) DNS_SERVERS="$DNS_SERVERS $part3" ;;
-      esac
+      if valid_address "$part3" ; then
+        DNS_SERVERS="$DNS_SERVERS $part3"
+      else
+        echo "Skipping invalid DNS server: $part3"
+      fi
     fi
     if [[ "$part2" == "DOMAIN-SEARCH" ]] ; then
-      case "$part3" in
-        ""|*[!0-9A-Za-z._-]*) ;;
-        *) DNS_SEARCH="$DNS_SEARCH $part3" ;;
-      esac
+      if valid_domain "$part3" ; then
+        DNS_SEARCH="$DNS_SEARCH $part3"
+      else
+        echo "Skipping invalid DNS domain: $part3"
+      fi
     fi
   fi
 done
@@ -106,13 +154,16 @@ exit 0
 `
 	upDnsScriptDarwin = `#!/bin/bash -e
 
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+export LC_ALL=C
+
 [ -n "${ifconfig_local}" ] && echo "ifconfig_local=${ifconfig_local}${ifconfig_netmask:+ ifconfig_netmask=${ifconfig_netmask}}"
 [ -n "${ifconfig_remote}" ] && echo "ifconfig_remote=${ifconfig_remote}"
 
 CONN_ID="%s"
 
 set -f
-
+` + scriptValidators + `
 for _i in $(seq 1 64) ; do
   optionname="foreign_option_${_i}"
   [ -n "${!optionname+x}" ] || break
@@ -123,16 +174,18 @@ for _i in $(seq 1 64) ; do
     part2=$(echo "$option" | cut -d " " -f 2)
     part3=$(echo "$option" | cut -d " " -f 3)
     if [ "$part2" == "DNS" ] ; then
-      case "$part3" in
-        ""|*[!0-9A-Fa-f.:]*) ;;
-        *) DNS_SERVERS="$DNS_SERVERS $part3" ;;
-      esac
+      if valid_address "$part3" ; then
+        DNS_SERVERS="$DNS_SERVERS $part3"
+      else
+        echo "Skipping invalid DNS server: $part3"
+      fi
     fi
     if [[ "$part2" == "DOMAIN-SEARCH" ]] ; then
-      case "$part3" in
-        ""|*[!0-9A-Za-z._-]*) ;;
-        *) DNS_SEARCH="$DNS_SEARCH $part3" ;;
-      esac
+      if valid_domain "$part3" ; then
+        DNS_SEARCH="$DNS_SEARCH $part3"
+      else
+        echo "Skipping invalid DNS domain: $part3"
+      fi
     fi
   fi
 done
@@ -212,6 +265,9 @@ exit 0
 `
 	downScriptDarwin = `#!/bin/bash -e
 
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+export LC_ALL=C
+
 CONN_ID="%s"
 
 set -f
@@ -245,6 +301,9 @@ exit 0
 # foreign_option_3='dhcp-option DOMAIN be.bnc.ch'
 # foreign_option_4='dhcp-option DOMAIN-SEARCH bnc.local'
 
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C
+
 [ -n "${ifconfig_local}" ] && echo "ifconfig_local=${ifconfig_local}${ifconfig_netmask:+ ifconfig_netmask=${ifconfig_netmask}}"
 [ -n "${ifconfig_remote}" ] && echo "ifconfig_remote=${ifconfig_remote}"
 
@@ -265,7 +324,7 @@ fi
 [ -x "$RESOLVCONF" ] || exit 0
 
 set -f
-
+` + scriptValidators + `
 case $script_type in
 
 up)
@@ -279,16 +338,18 @@ up)
       part2=$(echo "$option" | cut -d " " -f 2)
       part3=$(echo "$option" | cut -d " " -f 3)
       if [ "$part2" == "DNS" ] ; then
-        case "$part3" in
-          ""|*[!0-9A-Fa-f.:]*) ;;
-          *) IF_DNS_NAMESERVERS="$IF_DNS_NAMESERVERS $part3" ;;
-        esac
+        if valid_address "$part3" ; then
+          IF_DNS_NAMESERVERS="$IF_DNS_NAMESERVERS $part3"
+        else
+          echo "Skipping invalid DNS server: $part3"
+        fi
       fi
       if [[ "$part2" == "DOMAIN-SEARCH" ]] ; then
-        case "$part3" in
-          ""|*[!0-9A-Za-z._-]*) ;;
-          *) IF_DNS_SEARCH="$IF_DNS_SEARCH $part3" ;;
-        esac
+        if valid_domain "$part3" ; then
+          IF_DNS_SEARCH="$IF_DNS_SEARCH $part3"
+        else
+          echo "Skipping invalid DNS domain: $part3"
+        fi
       fi
     fi
   done
@@ -315,7 +376,7 @@ down)
   ;;
 esac
 `
-	resolvedScript = `#!/usr/bin/env bash
+	resolvedScript = `#!/bin/bash
 #
 # OpenVPN helper to add DHCP information into systemd-resolved via DBus.
 # Copyright (C) 2016, Jonathan Wright <jon@than.io>
@@ -342,6 +403,9 @@ esac
 #   down /etc/openvpn/scripts/update-systemd-resolved
 #   down-pre
 
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C
+
 # Define what needs to be called via DBus
 DBUS_DEST="org.freedesktop.resolve1"
 DBUS_NODE="/org/freedesktop/resolve1"
@@ -349,7 +413,7 @@ DBUS_NODE="/org/freedesktop/resolve1"
 SCRIPT_NAME="${BASH_SOURCE[0]##*/}"
 
 set -f
-
+` + scriptValidators + `
 [ -n "${ifconfig_local}" ] && echo "ifconfig_local=${ifconfig_local}${ifconfig_netmask:+ ifconfig_netmask=${ifconfig_netmask}}"
 [ -n "${ifconfig_remote}" ] && echo "ifconfig_remote=${ifconfig_remote}"
 
@@ -413,16 +477,24 @@ up() {
 
   while read -r setting; do
     setting_type="${setting%% *}"
-    setting_value="${setting#* }"
+    setting_type="${setting_type^^}"
+    setting_value=""
+    [[ "$setting" != *" "* ]] || setting_value="${setting#* }"
 
-    process_setting_function="${setting_type,,}"
-    process_setting_function="process_${process_setting_function//-/_}"
-
-    if declare -f "$process_setting_function" &>/dev/null; then
-      "$process_setting_function" "$setting_value" || return $?
-    else
-      warning "Not a recognized DHCP setting: '${setting}'"
-    fi
+    case "${setting_type//-/_}" in
+      DNS|DNS6)
+        process_dns "$setting_value" ;;
+      DOMAIN|ADAPTER_DOMAIN_SUFFIX)
+        process_domain "$setting_value" ;;
+      DOMAIN_SEARCH)
+        process_domain_search "$setting_value" ;;
+      DOMAIN_ROUTE)
+        process_domain_route "$setting_value" ;;
+      DNSSEC)
+        process_dnssec "$setting_value" ;;
+      *)
+        warning "Not a recognized DHCP setting: '${setting}'" || true ;;
+    esac || return $?
   done < <(dhcp_settings)
 
   if [[ "${#dns_servers[*]}" -gt 0 ]]; then
@@ -477,57 +549,32 @@ down() {
 }
 
 process_dns() {
-  address="$1"
-  shift
-
-  case "$address" in
-    ""|*[!0-9A-Fa-f.:]*)
-      err "Not a valid IPv6 or IPv4 address: '$address'"
-      return 1 ;;
-  esac
-
-  if looks_like_ipv6 "$address"; then
-    process_dns_ipv6 "$address" || return $?
-  elif looks_like_ipv4 "$address"; then
-    process_dns_ipv4 "$address" || return $?
+  if [[ "$1" == *:* ]]; then
+    process_dns_ipv6 "$1"
   else
-    err "Not a valid IPv6 or IPv4 address: '$address'"
-    return 1
+    process_dns_ipv4 "$1"
   fi
 }
 
-process_dns6() {
-  process_dns "$1"
-}
-
-looks_like_ipv4() {
-  local -a _octets
-  local _octet
-  IFS=. read -r -a _octets <<<"$1"
-  (( ${#_octets[@]} == 4 )) || return 1
-  for _octet in "${_octets[@]}"; do
-    case "$_octet" in
-      ""|*[!0-9]*) return 1 ;;
-    esac
-    (( 10#$_octet <= 255 )) || return 1
-  done
-  return 0
-}
-
-looks_like_ipv6() {
-  [[ -n "$1" ]] && {
-    local colons="${1//[^:]}"
-    (( ${#colons} >= 2 ))
-  }
-}
-
 process_dns_ipv4() {
-  local address="$1"
+  local address="$1" octet=""
+  local -a octets=()
   shift
 
+  if ! valid_ipv4 "$address"; then
+    warning "Skipping invalid DNS server: '$address'"
+    return 0
+  fi
+
   info "Adding IPv4 DNS Server ${address}"
+  IFS=. read -r -a octets <<<"$address"
+
+  dns_servers+=(2 4)
+  for octet in "${octets[@]}"; do
+    dns_servers+=("$((10#$octet))")
+  done
+
   (( dns_server_count += 1 ))
-  dns_servers+=(2 4 ${address//./ })
 }
 
 # Enforces RFC 5952:
@@ -594,7 +641,7 @@ parse_ipv6() {
       # avoid double-counting the zero-run, and increment the number of
       # 0-groups to add since the second empty group is counted in
       # 'raw_length'.
-      if [[ -z "${raw_segments[i + 1]}" ]]; then
+      if (( i + 1 < raw_length )) && [[ -z "${raw_segments[i + 1]}" ]]; then
         (( i++ ))
         (( tokenized_segments[zero_run_i]++ ))
       fi
@@ -605,7 +652,7 @@ parse_ipv6() {
 
       # The run is over if the next segment is not 0, so increment the
       # tracking index.
-      printf -v next_decimal_segment -- '%d' "0x${raw_segments[i + 1]}"
+      printf -v next_decimal_segment -- '%d' "0x${raw_segments[i + 1]:-0}"
 
       (( next_decimal_segment != 0 )) && (( zero_run_i++ ))
     else
@@ -657,13 +704,25 @@ parse_ipv6() {
 }
 
 process_dns_ipv6() {
-  local address="$1"
+  local address="$1" hex_address="$1"
+  local -a octets=() segments=()
   shift
 
-  info "Adding IPv6 DNS Server ${address}"
+  if valid_ipv6 "$address"; then
+    if [[ "$address" == *.* ]]; then
+      IFS=. read -r -a octets <<<"${address##*:}"
+      printf -v hex_address -- '%s:%x:%x' "${address%:*}" \
+        "$((10#${octets[0]} * 256 + 10#${octets[1]}))" \
+        "$((10#${octets[2]} * 256 + 10#${octets[3]}))"
+    fi
+    segments=($(parse_ipv6 "$hex_address")) || segments=()
+  fi
+  if (( ${#segments[@]} != 8 )); then
+    warning "Skipping invalid DNS server: '$address'"
+    return 0
+  fi
 
-  local -a segments=()
-  segments=($(parse_ipv6 "$address")) || return $?
+  info "Adding IPv6 DNS Server ${address}"
 
   # Add AF_INET6 and byte count
   dns_servers+=(10 16)
@@ -674,21 +733,13 @@ process_dns_ipv6() {
   (( dns_server_count += 1 ))
 }
 
-valid_dns_domain() {
-  case "$1" in
-    ""|*[!0-9A-Za-z._-]*)
-      return 1 ;;
-  esac
-  return 0
-}
-
 process_domain() {
   local domain="$1"
   shift
 
-  if ! valid_dns_domain "$domain"; then
-    err "Not a valid DNS domain: '$domain'"
-    return 1
+  if ! valid_domain "$domain"; then
+    warning "Skipping invalid DNS domain: '$domain'"
+    return 0
   fi
 
   info "Adding DNS Domain ${domain}"
@@ -701,20 +752,13 @@ process_domain() {
   fi
 }
 
-process_adapter_domain_suffix() {
-  # This enables support for ADAPTER_DOMAIN_SUFFIX which is a Microsoft standard
-  # which works in the same way as DOMAIN to set the primary search domain on
-  # this specific link.
-  process_domain "$@"
-}
-
 process_domain_search() {
   local domain="$1"
   shift
 
-  if ! valid_dns_domain "$domain"; then
-    err "Not a valid DNS domain: '$domain'"
-    return 1
+  if ! valid_domain "$domain"; then
+    warning "Skipping invalid DNS domain: '$domain'"
+    return 0
   fi
 
   info "Adding DNS Search Domain ${domain}"
@@ -726,9 +770,9 @@ process_domain_route() {
   local domain="$1"
   shift
 
-  if ! valid_dns_domain "$domain"; then
-    err "Not a valid DNS domain: '$domain'"
-    return 1
+  if ! valid_domain "$domain"; then
+    warning "Skipping invalid DNS domain: '$domain'"
+    return 0
   fi
 
   info "Adding DNS Routed Domain ${domain}"
@@ -750,9 +794,8 @@ process_dnssec() {
     allow-downgrade)
       setting="allow-downgrade" ;;
     *)
-      local message="'$option' is not a valid DNSSEC option"
-      emerg "${message}"
-      return 1 ;;
+      warning "Skipping invalid DNSSEC option: '$option'"
+      return 0 ;;
   esac
 
   info "Setting DNSSEC to ${setting}"
@@ -828,11 +871,14 @@ fi
 #   dns_server_1_sni dns.mycorp.in
 #
 
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C
+
 [ -n "${ifconfig_local}" ] && echo "ifconfig_local=${ifconfig_local}${ifconfig_netmask:+ ifconfig_netmask=${ifconfig_netmask}}"
 [ -n "${ifconfig_remote}" ] && echo "ifconfig_remote=${ifconfig_remote}"
 
 set -f
-
+` + scriptValidators + `
 echo "dns-updown: script_type=${script_type} dev=${dev}"
 echo "dns-updown: dns_vars_file=${dns_vars_file:-<not_set>}"
 
@@ -846,6 +892,89 @@ for var in ${!dns_*}; do
     echo "dns-updown:   ${var}=${!var}"
 done
 echo "dns-updown: --- end dns environment ---"
+
+function valid_device {
+    local re='^[0-9A-Za-z_][0-9A-Za-z_.-]{0,14}$'
+    [[ "$1" =~ $re ]]
+}
+
+function valid_port {
+    local re='^[0-9]{1,5}$'
+    [[ "$1" =~ $re ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
+}
+
+function filter_domains {
+    local prefix="$1"
+    local i=1
+    local kept=0
+    while :; do
+        local var="${prefix}_${i}"
+        local value="${!var}"
+        [ -n "$value" ] || break
+        unset "$var"
+        if valid_domain "$value"; then
+            kept=$((kept+1))
+            export "${prefix}_${kept}=${value}"
+        else
+            echo "dns-updown: skipping invalid domain in ${var}"
+        fi
+        i=$((i+1))
+    done
+    [ "$i" -eq 1 ] || [ "$kept" -gt 0 ]
+}
+
+function filter_addresses {
+    local n="$1"
+    local addrs=()
+    local ports=()
+    local i=1
+    while :; do
+        local addr_var=dns_server_${n}_address_${i}
+        local port_var=dns_server_${n}_port_${i}
+        [ -n "${!addr_var}" ] || break
+        if valid_address "${!addr_var}" \
+            && { [ -z "${!port_var}" ] || valid_port "${!port_var}"; }; then
+            addrs+=("${!addr_var}")
+            ports+=("${!port_var}")
+        else
+            echo "dns-updown: skipping invalid address or port in ${addr_var}"
+        fi
+        i=$((i+1))
+    done
+    [ "${#addrs[@]}" -gt 0 ] || return 1
+
+    while [ "$i" -gt 1 ]; do
+        i=$((i-1))
+        export "dns_server_${n}_address_${i}=${addrs[i-1]}"
+        export "dns_server_${n}_port_${i}=${ports[i-1]}"
+    done
+}
+
+function valid_server_profile {
+    local n="$1"
+    local sni_var=dns_server_${n}_sni
+    filter_addresses "$n" || return 1
+    [ -z "${!sni_var}" ] || valid_domain "${!sni_var}" || return 1
+    filter_domains "dns_server_${n}_resolve_domain"
+}
+
+invalid_profiles=" "
+function check_dns_env {
+    local n=1
+    while :; do
+        local addr_var=dns_server_${n}_address_1
+        [ -n "${!addr_var}" ] || break
+        valid_server_profile "$n" || invalid_profiles+="${n} "
+        n=$((n+1))
+    done
+    filter_domains dns_search_domain
+}
+
+if ! valid_device "$dev"; then
+    echo "dns-updown: invalid device name"
+    exit 1
+fi
+check_dns_env
 
 function do_resolved_servers {
     local sni=""
@@ -873,7 +1002,7 @@ function do_resolved_servers {
     done
 
     echo "dns-updown: resolvectl dns ${dev} ${addrs}"
-    resolvectl dns "$dev" -- $addrs
+    resolvectl dns -- "$dev" $addrs
 }
 
 function do_resolved_domains {
@@ -887,10 +1016,10 @@ function do_resolved_domains {
     done
     local domain_var=dns_server_${n}_resolve_domain_1
     if [ -z "${!domain_var}" ]; then
-        resolvectl default-route "$dev" true
+        resolvectl default-route -- "$dev" true
         list+="~."
     else
-        resolvectl default-route "$dev" false
+        resolvectl default-route -- "$dev" false
         local i=1
         while :; do
             domain_var=dns_server_${n}_resolve_domain_${i}
@@ -903,20 +1032,20 @@ function do_resolved_domains {
     fi
 
     echo "dns-updown: resolvectl domain ${dev} ${list}"
-    resolvectl domain "$dev" -- $list
+    resolvectl domain -- "$dev" $list
 }
 
 function do_resolved_dnssec {
     local dnssec_var=dns_server_${n}_dnssec
     if [ "${!dnssec_var}" = "optional" ]; then
         echo "dns-updown: resolvectl dnssec ${dev} allow-downgrade"
-        resolvectl dnssec "$dev" allow-downgrade
+        resolvectl dnssec -- "$dev" allow-downgrade
     elif [ "${!dnssec_var}" = "yes" ]; then
         echo "dns-updown: resolvectl dnssec ${dev} true"
-        resolvectl dnssec "$dev" true
+        resolvectl dnssec -- "$dev" true
     else
         echo "dns-updown: resolvectl dnssec ${dev} false"
-        resolvectl dnssec "$dev" false
+        resolvectl dnssec -- "$dev" false
     fi
 }
 
@@ -924,10 +1053,10 @@ function do_resolved_dnsovertls {
     local transport_var=dns_server_${n}_transport
     if [ "${!transport_var}" = "DoT" ]; then
         echo "dns-updown: resolvectl dnsovertls ${dev} true"
-        resolvectl dnsovertls "$dev" true
+        resolvectl dnsovertls -- "$dev" true
     else
         echo "dns-updown: resolvectl dnsovertls ${dev} false"
-        resolvectl dnsovertls "$dev" false
+        resolvectl dnsovertls -- "$dev" false
     fi
 }
 
@@ -954,6 +1083,12 @@ function do_resolved {
             return 1
         }
 
+        if [[ "$invalid_profiles" == *" ${n} "* ]]; then
+            echo "dns-updown: do_resolved: skipping server profile ${n}: invalid values"
+            n=$((n+1))
+            continue
+        fi
+
         # Skip server profiles which require DNS-over-HTTPS
         if [ -n "${!transport_var}" -a "${!transport_var}" = "DoH" ]; then
             echo "dns-updown: do_resolved: skipping server profile ${n}: requires DoH (not supported by systemd-resolved)"
@@ -973,7 +1108,7 @@ function do_resolved {
         do_resolved_dnsovertls
     else
         echo "unsetting DNS using resolvectl"
-        resolvectl revert "$dev"
+        resolvectl revert -- "$dev"
     fi
 
     return 0
@@ -1021,6 +1156,9 @@ function resolv_conf_compat_profile {
         fi
         if ! only_standard_server_ports; then
             skip_reason="${skip_reason:+${skip_reason}, }non-standard ports"
+        fi
+        if [[ "$invalid_profiles" == *" ${n} "* ]]; then
+            skip_reason="${skip_reason:+${skip_reason}, }invalid values"
         fi
 
         if [ -n "${skip_reason}" ]; then
@@ -1093,27 +1231,37 @@ function do_resolv_conf_file {
         local addr1_var=dns_server_${n}_address_1
         local addr2_var=dns_server_${n}_address_2
         local addr3_var=dns_server_${n}_address_3
-        text="### openvpn ${dev} begin ###\n"
-        text="${text}nameserver ${!addr1_var}\n"
-        test -z "${!addr2_var}" || text="${text}nameserver ${!addr2_var}\n"
-        test -z "${!addr3_var}" || text="${text}nameserver ${!addr3_var}\n"
+        local domains=""
+        local i=1
+        while :; do
+            local domain_var=dns_search_domain_${i}
+            [ -n "${!domain_var}" ] || break
+            domains+="${!domain_var} "
+            i=$((i+1))
+        done
 
-        test -z "$dns_search_domain_1" || {
-            local domains=""
-            local i=1
-            while :; do
-                local domain_var=dns_search_domain_${i}
-                [ -n "${!domain_var}" ] || break
-                domains+="${!domain_var} "
-                i=$((i+1))
-            done
-            text="${text}search $domains\n"
-        }
-        text="${text}### openvpn ${dev} end ###"
+        local block
+        block="$(
+            echo "### openvpn ${dev} begin ###"
+            echo "nameserver ${!addr1_var}"
+            [ -z "${!addr2_var}" ] || echo "nameserver ${!addr2_var}"
+            [ -z "${!addr3_var}" ] || echo "nameserver ${!addr3_var}"
+            [ -z "$domains" ] || echo "search $domains"
+            echo "### openvpn ${dev} end ###"
+        )"
 
         echo "dns-updown: do_resolv_conf_file: inserting into ${conf}:"
-        echo -e "dns-updown:   ${text}"
-        sed -i "1i${text}" "$conf"
+        echo "$block"
+
+        local tmp
+        tmp="$(mktemp "${conf}.XXXXXX")" || return 1
+        cp --attributes-only --preserve=all "$conf" "$tmp" \
+            && { echo "$block"; cat "$conf"; } > "$tmp" \
+            && mv -f "$tmp" "$conf" \
+            || {
+                rm -f "$tmp"
+                return 1
+            }
     else
         echo "unsetting DNS using resolv.conf file"
         sed -i "/### openvpn ${dev} begin ###/,/### openvpn ${dev} end ###/d" "$conf"
