@@ -1156,8 +1156,8 @@ func (o *Ovpn) parseLine(line string) {
 			go o.GetInterfaceAddress()
 		}
 
-		if o.tunIface == "" && strings.Contains(
-			line, "Initialization Sequence Completed") {
+		if o.tunIface == "" && (runtime.GOOS == "windows" ||
+			strings.Contains(line, "Initialization Sequence Completed")) {
 
 			o.trackIface()
 		}
@@ -1328,7 +1328,8 @@ func (o *Ovpn) parseLine(line string) {
 				}
 			}
 		}
-	} else if strings.Contains(line, "Closing ") &&
+	} else if runtime.GOOS != "windows" &&
+		strings.Contains(line, "Closing ") &&
 		strings.HasSuffix(line, " interface") {
 
 		o.tunIface = ""
