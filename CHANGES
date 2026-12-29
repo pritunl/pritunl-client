@@ -4,6 +4,7 @@ Pritunl Client Changelog
 <%= version %>
 
 Add bandwidth metrics
+Fix OpenVPN local privilege escalation (Security)
 
 Version 1.4.4823.50 2026-11-26
 ------------------------------
