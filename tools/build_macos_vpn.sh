@@ -88,60 +88,38 @@ prepare_wg_quick() (
     patch -f -F 0 wg-quick <<'WG_QUICK_PATCH'
 --- wg-quick
 +++ wg-quick
-@@ -41,7 +41,7 @@
-
- [[ ${BASH_VERSINFO[0]} -ge 4 ]] || die "Version mismatch: bash ${BASH_VERSINFO[0]} detected, when bash 4+ required"
-
+@@ -44 +44 @@
 -CONFIG_SEARCH_PATHS=( /etc/wireguard /usr/local/etc/wireguard )
 +CONFIG_SEARCH_PATHS=( /etc/wireguard )
-
- parse_options() {
- 	local interface_section=0 line key value stripped path v
-@@ -62,7 +62,6 @@
- 		stripped="${line%%\#*}"
- 		key="${stripped%%=*}"; key="${key##*([[:space:]])}"; key="${key%%*([[:space:]])}"
- 		value="${stripped#*=}"; value="${value##*([[:space:]])}"; value="${value%%*([[:space:]])}"
--		unstripped_value="${line#*=}"; unstripped_value="${unstripped_value##*([[:space:]])}"; unstripped_value="${unstripped_value%%*([[:space:]])}"
- 		[[ $key == "["* ]] && interface_section=0
- 		[[ $key == "[Interface]" ]] && interface_section=1
- 		if [[ $interface_section -eq 1 ]]; then
-@@ -73,10 +72,10 @@
- 				[[ $v =~ (^[0-9.]+$)|(^.*:.*$) ]] && DNS+=( $v ) || DNS_SEARCH+=( $v )
- 			done; continue ;;
- 			Table) TABLE="$value"; continue ;;
--			PreUp) PRE_UP+=( "$unstripped_value" ); continue ;;
--			PreDown) PRE_DOWN+=( "$unstripped_value" ); continue ;;
--			PostUp) POST_UP+=( "$unstripped_value" ); continue ;;
--			PostDown) POST_DOWN+=( "$unstripped_value" ); continue ;;
-+			PreUp) PRE_UP+=( "$value" ); continue ;;
-+			PreDown) PRE_DOWN+=( "$value" ); continue ;;
-+			PostUp) POST_UP+=( "$value" ); continue ;;
-+			PostDown) POST_DOWN+=( "$value" ); continue ;;
- 			SaveConfig) read_bool SAVE_CONFIG "$value"; continue ;;
- 			esac
- 		fi
-@@ -370,7 +369,7 @@
- }
-
- set_config() {
--	cmd wg addconf "$REAL_INTERFACE" <(echo "$WG_CONFIG")
-+	cmd wg setconf "$REAL_INTERFACE" <(echo "$WG_CONFIG")
- }
-
- save_config() {
-@@ -453,8 +452,8 @@
- 	local i
- 	get_real_interface && die "\`$INTERFACE' already exists as \`$REAL_INTERFACE'"
- 	trap 'del_if; del_routes; exit' INT TERM EXIT
--	add_if
- 	execute_hooks "${PRE_UP[@]}"
-+	add_if
- 	set_config
- 	for i in "${ADDRESSES[@]}"; do
- 		add_addr "$i"
+@@ -131,14 +131,14 @@
+ del_routes() {
+ 	[[ -n $REAL_INTERFACE ]] || return 0
+ 	local todelete=( ) destination gateway netif
+-	while read -r destination _ _ _ _ netif _; do
++	while read -r destination _ _ netif _; do
+ 		[[ $netif == "$REAL_INTERFACE" ]] && todelete+=( "$destination" )
+ 	done < <(netstat -nr -f inet)
+ 	for destination in "${todelete[@]}"; do
+ 		cmd route -q -n delete -inet "$destination" >/dev/null || true
+ 	done
+ 	todelete=( )
+-	while read -r destination gateway _ netif; do
++	while read -r destination gateway _ netif _; do
+ 		[[ $netif == "$REAL_INTERFACE" || ( $netif == lo* && $gateway == "$REAL_INTERFACE" ) ]] && todelete+=( "$destination" )
+ 	done < <(netstat -nr -f inet6)
+ 	for destination in "${todelete[@]}"; do
+@@ -177,7 +177,7 @@
+ 		cmd ifconfig "$REAL_INTERFACE" mtu "$MTU"
+ 		return
+ 	fi
+-	while read -r destination _ _ _ _ netif _; do
++	while read -r destination _ _ netif _; do
+ 		if [[ $destination == default ]]; then
+ 			defaultif="$netif"
+ 			break
 WG_QUICK_PATCH
     printf '%s  wg-quick\n' \
-        04d707472a214045a9dd6f302695c005b8315fa4c49007ad39aa4afe2a8c6160 \
+        564b9fbf03adb48b5a26827ca0067257ace2b72ea20c73b90df358553ec64bab \
         | shasum -a 256 -c -
 )
 
