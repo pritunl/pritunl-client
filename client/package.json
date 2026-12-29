@@ -1,6 +1,6 @@
 {
   "name": "pritunl",
-  "version": "1.4.4823.50",
+  "version": "1.4.4856.96",
   "main": "dist/static/main.js",
   "scripts": {
     "start": "electron .",

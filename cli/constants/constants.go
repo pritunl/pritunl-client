@@ -5,7 +5,7 @@ import (
 )
 
 const (
-	Version = "1.4.4823.50"
+	Version = "1.4.4856.96"
 )
 
 var (
