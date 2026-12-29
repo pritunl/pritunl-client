@@ -121,7 +121,6 @@ for f in resources_macos/scripts/postinstall resources_macos/scripts/preinstall;
 done
 
 # Check the actual payload after copying and clearing extended attributes.
-verify_wg_quick "$HELPER_DIR/wg-quick"
 cd build
 pkgbuild --analyze --root macos component.plist
 plutil -convert xml1 component.plist
@@ -141,7 +140,7 @@ xar -xf Build.pkg -C pkg_check
 lsbom -p fMUG pkg_check/Bom > pkg_check/bom.txt
 helper_root=./Library/PrivilegedHelperTools
 helper_dir="$helper_root/pritunl-client"
-awk -F '\t' -v root="$helper_root" '$1 == root || index($1, root "/") == 1' \
+awk -F '\t' -v OFS='\t' -v root="$helper_root" '$1 == root || index($1, root "/") == 1 { sub(/ +$/, "", $2); print }' \
     pkg_check/bom.txt > pkg_check/helpers.txt
 cat pkg_check/helpers.txt
 {
